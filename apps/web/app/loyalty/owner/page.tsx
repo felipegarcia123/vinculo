@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { api, type LoyaltyAnalytics } from "@/lib/api";
+import { api, type LoyaltyAnalytics, type OwnerMember, type StaffContext } from "@/lib/api";
 import { EmptyState, Icon, PageSkeleton, SectionTitle, type IconName } from "@/components/ProductUI";
 
 const number = (value: number) => new Intl.NumberFormat("es-CO").format(value);
@@ -13,6 +13,8 @@ function MetricCard({ icon, label, value, detail, accent = false }: { icon: Icon
 
 export default function LoyaltyOwnerPage() {
   const [metrics, setMetrics] = useState<LoyaltyAnalytics | null>(null);
+  const [context, setContext] = useState<StaffContext | null>(null);
+  const [members, setMembers] = useState<OwnerMember[]>([]);
   const [explanation, setExplanation] = useState("");
   const [mode, setMode] = useState("");
   const [loading, setLoading] = useState(true);
@@ -21,7 +23,13 @@ export default function LoyaltyOwnerPage() {
 
   async function load() {
     setLoading(true);
-    try { setMetrics(await api.loyaltyAnalytics()); setExplanation(""); setError(""); }
+    try {
+      const [nextMetrics, nextContext, nextMembers] = await Promise.all([
+        api.loyaltyAnalytics(), api.ownerContext(), api.ownerMembers(),
+      ]);
+      setMetrics(nextMetrics); setContext(nextContext); setMembers(nextMembers);
+      setExplanation(""); setError("");
+    }
     catch (cause) { setError(cause instanceof Error ? cause.message : "No fue posible cargar el panel."); }
     finally { setLoading(false); }
   }
@@ -40,11 +48,11 @@ export default function LoyaltyOwnerPage() {
   const maxActivity = Math.max(1, metrics?.visits_last_30_days ?? 0, metrics?.redemptions_last_30_days ?? 0);
 
   return <main className="owner-shell">
-    <aside className="owner-sidebar" aria-label="Navegación del panel"><div className="owner-sidebar__identity"><span className="eyebrow">Espacio del propietario</span><strong>Fidelización</strong><small>Programa de demostración</small></div><nav><a href="#resumen"><Icon name="trend" size={18} /> Resumen</a><a href="#actividad"><Icon name="history" size={18} /> Actividad</a><a href="#clientes"><Icon name="users" size={18} /> Clientes</a><a href="#propuestas"><Icon name="spark" size={18} /> Propuestas</a></nav><div className="owner-sidebar__footer"><Icon name="insight" size={18} /><span>Decisiones con los datos de tu programa</span></div></aside>
+    <aside className="owner-sidebar" aria-label="Navegación del panel"><div className="owner-sidebar__identity"><span className="eyebrow">Tu comercio</span><strong>{context?.merchant_name ?? "Fidelización"}</strong><small>{context?.branch_name ?? context?.sector ?? "Programa activo"}</small></div><nav><a href="#resumen"><Icon name="trend" size={18} /> Resumen</a><a href="#programa"><Icon name="gift" size={18} /> Programa</a><a href="#actividad"><Icon name="history" size={18} /> Actividad</a><a href="#clientes"><Icon name="users" size={18} /> Clientes</a><a href="#propuestas"><Icon name="spark" size={18} /> Propuestas</a></nav><div className="owner-sidebar__footer"><Icon name="insight" size={18} /><span>Decisiones con los datos de tu comercio</span></div></aside>
 
     <div className="owner-content">
-      <div className="page-intro owner-intro"><div><span className="eyebrow">Vista general · propietario</span><h1>Tu programa, en perspectiva<span className="heading-period">.</span></h1><p>Una lectura clara de la actividad y las oportunidades de fidelización.</p></div><button type="button" className="button button--secondary" disabled={loading} onClick={() => void load()}><Icon name="refresh" size={17} /> Actualizar datos</button></div>
-      <nav className="owner-mobile-nav" aria-label="Secciones del panel"><a href="#resumen">Resumen</a><a href="#actividad">Actividad</a><a href="#clientes">Clientes</a><a href="#propuestas">Propuestas</a></nav>
+      <div className="page-intro owner-intro"><div><span className="eyebrow">{context?.merchant_name ?? "Vista general"} · propietario</span><h1>Tu programa, en perspectiva<span className="heading-period">.</span></h1><p>Una lectura clara de la actividad y las oportunidades de fidelización de tu comercio.</p></div><button type="button" className="button button--secondary" disabled={loading} onClick={() => void load()}><Icon name="refresh" size={17} /> Actualizar datos</button></div>
+      <nav className="owner-mobile-nav" aria-label="Secciones del panel"><a href="#resumen">Resumen</a><a href="#programa">Programa</a><a href="#actividad">Actividad</a><a href="#clientes">Clientes</a><a href="#propuestas">Propuestas</a></nav>
 
       {error && <div className="notice notice--error" role="alert"><Icon name="refresh" /><div><strong>No pudimos actualizar el panel</strong><p>{error}{metrics ? " Mostramos los últimos datos disponibles." : ""}</p></div><button type="button" className="text-button" onClick={() => void load()}>Reintentar</button></div>}
       {loading && !metrics && <PageSkeleton variant="dashboard" />}
@@ -52,6 +60,10 @@ export default function LoyaltyOwnerPage() {
       {metrics && <>
         <section id="resumen" className="owner-overview"><div className="owner-overview__heading"><div><span className="eyebrow">Indicadores principales</span><h2>Resumen del programa</h2></div><span className="owner-overview__date">Actualizado el {date(metrics.as_of)}</span></div>
           <div className="metric-grid"><MetricCard icon="users" label="Miembros activos" value={metrics.members_active} detail="Inscritos activos" accent /><MetricCard icon="history" label="Visitas" value={metrics.visits_last_30_days} detail="Últimos 30 días" /><MetricCard icon="spark" label="Sellos acreditados" value={metrics.stamps_earned_last_30_days} detail="Últimos 30 días" /><MetricCard icon="gift" label="Canjes" value={metrics.redemptions_last_30_days} detail="Últimos 30 días" /></div>
+        </section>
+
+        <section id="programa" className="owner-program-section"><SectionTitle eyebrow="Configuración actual" title="Programa de fidelización" />
+          {context?.programs.length ? <div className="owner-program-grid">{context.programs.map(program => <article className="owner-program-card" key={program.id}><span className="icon-tile icon-tile--gold"><Icon name="gift" size={24} /></span><div><h3>{program.name}</h3><p>Código {program.code} · {program.stamps_per_purchase} {program.stamps_per_purchase === 1 ? "sello" : "sellos"} por compra elegible · meta de {program.reward_stamps} sellos</p></div></article>)}</div> : <EmptyState icon="gift" title="Sin programa activo" description="El programa aparecerá aquí cuando Vínculo lo habilite para tu comercio." />}
         </section>
 
         <div className="owner-main-grid">
@@ -65,6 +77,10 @@ export default function LoyaltyOwnerPage() {
 
           <section id="clientes" className="owner-panel signals-panel"><SectionTitle eyebrow="Para observar" title="Señales de clientes" /><div className="signal-list"><div><span className="signal-list__icon"><Icon name="clock" size={19} /></span><span>Clientes inactivos<small>Según regla de {metrics.inactive_days} días</small></span><strong>{number(metrics.inactive_members.length)}</strong></div><div><span className="signal-list__icon"><Icon name="trend" size={19} /></span><span>Cambios de patrón<small>Intervalos de visita habituales</small></span><strong>{number(metrics.pattern_breaks.length)}</strong></div><div><span className="signal-list__icon"><Icon name="users" size={19} /></span><span>Sin historial suficiente<small>Aún sin patrón identificable</small></span><strong>{number(metrics.members_without_pattern_data)}</strong></div></div></section>
         </div>
+
+        <section className="product-section owner-members-section"><SectionTitle eyebrow="Tu comunidad" title="Clientes inscritos" />
+          {members.length ? <div className="owner-member-list">{members.map(member => <div className="owner-member-row" key={member.member_id}><span className="customer-signal__avatar">{member.display_name.slice(0, 1).toLocaleUpperCase("es-CO")}</span><div><strong>{member.display_name}</strong><small>{member.program_name}</small></div><span>{member.balance} sellos</span></div>)}</div> : <EmptyState icon="users" title="Aún no hay clientes inscritos" description="Cuando alguien se una al programa, aparecerá aquí." />}
+        </section>
 
         <div className="owner-main-grid owner-main-grid--details">
           <section className="owner-panel customer-signals"><SectionTitle eyebrow="Seguimiento" title="Clientes a revisar" />{metrics.inactive_members.length || metrics.pattern_breaks.length ? <div className="customer-signals__list">{metrics.inactive_members.map(member => <div className="customer-signal" key={`inactive-${member.member_id}`}><span className="customer-signal__avatar">{member.display_name.slice(0, 1).toLocaleUpperCase("es-CO")}</span><div><strong>{member.display_name}</strong><small>{member.never_visited ? "Sin visitas registradas" : `${member.days_inactive} días sin visita`}</small></div><span className="signal-tag">Inactivo</span></div>)}{metrics.pattern_breaks.map(member => <div className="customer-signal" key={`pattern-${member.member_id}`}><span className="customer-signal__avatar">{member.display_name.slice(0, 1).toLocaleUpperCase("es-CO")}</span><div><strong>{member.display_name}</strong><small>Última visita hace {member.days_since_visit} días · ritmo usual: {member.usual_interval_days} días</small></div><span className="signal-tag">Ritmo</span></div>)}</div> : <EmptyState icon="users" title="Sin alertas por ahora" description="No hay clientes inactivos ni cambios de patrón según las reglas actuales." />}</section>

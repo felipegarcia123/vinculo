@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { api, ApiError, type AuthSession } from "@/lib/api";
-import { homeForRole } from "@/lib/auth-routing.mjs";
+import { homeForRole, isCustomerPage } from "@/lib/auth-routing.mjs";
 import { AuthSessionContext } from "@/components/AuthSessionContext";
 import { VinculoBrand } from "@/components/VinculoBrand";
 import { Icon } from "@/components/ProductUI";
@@ -26,7 +26,8 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
       if (!alive) return;
       setUser(session);
       const home = homeForRole(session.role);
-      if (pathname !== home) router.replace(home);
+      const customerPage = session.role === "customer" && isCustomerPage(pathname);
+      if (pathname !== home && !customerPage) router.replace(home);
       setReady(true);
     }).catch(cause => {
       if (!alive) return;
@@ -53,7 +54,7 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
   const home = homeForRole(user.role);
   return <AuthSessionContext.Provider value={user}>
     <header className="app-bar"><Link href={home} aria-label="Inicio de Vínculo"><VinculoBrand compact /></Link>
-      <span className="app-bar__workspace">{user.role === "owner" ? "Panel del propietario" : user.role === "cashier" ? "Caja de fidelización" : "Mi cartilla"}</span>
+      <span className="app-bar__workspace">{user.role === "owner" ? "Panel del propietario" : user.role === "cashier" ? "Caja de fidelización" : "Explorar comercios"}</span>
       <div className="app-bar__actions"><span className="app-bar__user">{user.name}</span><button type="button" aria-label="Cerrar sesión" onClick={() => { void api.logout().finally(() => window.location.assign("/login")); }}><Icon name="logout" size={18} /><span>Salir</span></button></div>
     </header>
     {children}

@@ -371,3 +371,58 @@ a, button { -webkit-tap-highlight-color: transparent; }
   html { scroll-behavior: auto; }
   *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
 }
+
+/* Multi-commerce discovery builds on the same wallet identity. */
+.back-link { display: inline-flex; align-items: center; min-height: 42px; margin: -13px 0 18px; color: var(--primary); font-size: .82rem; font-weight: 800; }
+.back-link:hover { text-decoration: underline; }
+.discovery-page .product-section:first-of-type { margin-top: 20px; }
+.membership-grid, .merchant-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 265px), 1fr)); gap: 16px; }
+.membership-card { position: relative; display: flex; flex-direction: column; min-height: 222px; padding: 22px; overflow: hidden; border-radius: 20px; background: var(--forest); color: #fff; box-shadow: 0 12px 24px #102d241a; }
+.membership-card::after { position: absolute; right: -65px; top: -85px; width: 195px; height: 195px; border: 1px solid #ffffff27; border-radius: 50%; content: ""; }
+.membership-card__mark { display: grid; place-items: center; width: 36px; height: 36px; margin-bottom: 17px; border: 1px solid #ddc5897d; border-radius: 11px; color: var(--gold); }
+.membership-card__merchant { color: #d6e3d7; font-size: .77rem; }
+.membership-card > strong { margin: 4px 0 9px; font-size: 1.17rem; letter-spacing: -.03em; line-height: 1.25; }
+.membership-card__balance { margin-top: auto; color: var(--gold); font-size: 1.35rem; font-weight: 850; }
+.membership-card__balance small { color: #d6e3d7; font-size: .72rem; font-weight: 500; }
+.membership-card__action { display: inline-flex; align-items: center; gap: 6px; margin-top: 13px; color: #fff; font-size: .76rem; font-weight: 800; }
+.merchant-search { display: flex; align-items: center; gap: 11px; width: min(100%, 510px); min-height: 52px; padding: 0 15px; margin-bottom: 21px; border: 1px solid #cbd9ce; border-radius: 12px; background: #fff; color: var(--primary); }
+.merchant-search:focus-within { border-color: var(--primary); box-shadow: 0 0 0 3px #164e3b1c; }
+.merchant-search input { width: 100%; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--text); font-size: .83rem; }
+.merchant-search input::placeholder { color: #7e8b80; }
+.merchant-card { display: flex; flex-direction: column; align-items: flex-start; min-height: 219px; padding: 21px; border: 1px solid var(--border); border-radius: 19px; background: #fff; transition: border-color .18s ease, box-shadow .18s ease, transform .18s ease; }
+.merchant-card:hover { border-color: #b8d0bc; box-shadow: var(--shadow-card); transform: translateY(-2px); }
+.merchant-card__symbol, .merchant-hero__mark { display: grid; place-items: center; width: 49px; height: 49px; margin-bottom: 16px; border-radius: 14px; background: #e9f1e9; color: var(--primary); font-size: 1.45rem; font-weight: 850; }
+.merchant-card__sector { color: var(--primary); font-size: .68rem; font-weight: 850; letter-spacing: .08em; text-transform: uppercase; }
+.merchant-card h3 { margin: 5px 0 4px; font-size: 1.19rem; letter-spacing: -.04em; }
+.merchant-card p { margin: 0 0 18px; color: var(--text-secondary); font-size: .77rem; line-height: 1.5; }
+.merchant-card__action { display: inline-flex; align-items: center; gap: 7px; margin-top: auto; color: var(--primary); font-size: .78rem; font-weight: 850; }
+.merchant-hero { display: flex; align-items: center; gap: 23px; padding: 34px; border: 1px solid var(--border); border-radius: 24px; background: #fff; }
+.merchant-hero__mark { width: 76px; height: 76px; margin: 0; flex: none; border-radius: 21px; font-size: 2.1rem; }
+.merchant-hero h1 { margin: 4px 0 5px; font-size: clamp(2rem, 4vw, 3.2rem); line-height: 1.1; letter-spacing: -.06em; }
+.merchant-hero p { margin: 0; color: var(--text-secondary); font-size: .83rem; }
+.merchant-program-list { display: grid; gap: 14px; }
+.merchant-program-card { display: flex; align-items: center; gap: 19px; padding: 21px; border: 1px solid var(--border); border-radius: 18px; background: #fff; }
+.merchant-program-card > div { min-width: 0; }
+.merchant-program-card h3 { margin: 0 0 5px; font-size: 1.12rem; letter-spacing: -.03em; }
+.merchant-program-card p { margin: 0; color: var(--text-secondary); font-size: .8rem; line-height: 1.5; }
+.merchant-program-card .button { margin-left: auto; flex: none; }
+.owner-program-section { margin: 30px 0; scroll-margin-top: 26px; }
+.owner-program-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: 14px; }
+.owner-program-card { display: flex; align-items: flex-start; gap: 14px; padding: 20px; border: 1px solid var(--border); border-radius: 17px; background: #fff; }
+.owner-program-card h3 { margin: 1px 0 5px; font-size: 1.03rem; }
+.owner-program-card p { margin: 0; color: var(--text-secondary); font-size: .75rem; line-height: 1.5; }
+.owner-members-section { margin-top: 31px; }
+.owner-member-list { overflow: hidden; border: 1px solid var(--border); border-radius: 17px; background: #fff; }
+.owner-member-row { display: flex; align-items: center; gap: 11px; min-height: 68px; padding: 12px 17px; }
+.owner-member-row + .owner-member-row { border-top: 1px solid var(--border); }
+.owner-member-row > div { display: grid; min-width: 0; }
+.owner-member-row strong { font-size: .82rem; }
+.owner-member-row small { color: var(--text-secondary); font-size: .72rem; }
+.owner-member-row > span:last-child { margin-left: auto; color: var(--primary); font-size: .8rem; font-weight: 850; white-space: nowrap; }
+@media (max-width: 700px) {
+  .merchant-hero { padding: 23px; gap: 15px; }
+  .merchant-hero__mark { width: 58px; height: 58px; font-size: 1.6rem; border-radius: 15px; }
+  .merchant-program-card { align-items: flex-start; flex-wrap: wrap; }
+  .merchant-program-card > div { flex: 1 1 180px; }
+  .merchant-program-card .button { width: 100%; margin: 5px 0 0; }
+}
