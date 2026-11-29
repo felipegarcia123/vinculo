@@ -117,3 +117,36 @@ def test_actual_request_keeps_auth_and_csrf(auth_context, client):
                          headers=csrf_headers(client))
     assert issued.status_code == 200
     assert db.scalar(select(func.count()).select_from(AuthSession)) == initial_sessions + 1
+
+
+def test_demo_checks_dispatched_path_when_host_changes_url_path(client, monkeypatch):
+    monkeypatch.setattr(settings, "vinculo_demo_only", True)
+    response = client.get("/api/v1/sales", headers={"Host": "testserver/other?path="})
+    assert response.status_code == 404
+    assert response.json() == {"detail": "Ruta no disponible en Vínculo"}
+    assert response.headers["cache-control"] == "no-store"
+
+
+def test_malformed_host_cannot_authorize_blocked_preflight(client, monkeypatch):
+    monkeypatch.setattr(settings, "vinculo_demo_only", True)
+    response = client.options("/api/v1/sales", headers={
+        "Host": "testserver/api/v1/auth/login?path=",
+        "Origin": ALLOWED_ORIGIN,
+        "Access-Control-Request-Method": "POST",
+        "Access-Control-Request-Headers": "content-type",
+    })
+    assert response.status_code == 404
+    assert response.json() == {"detail": "Ruta no disponible en Vínculo"}
+    assert "access-control-allow-origin" not in response.headers
+
+
+def test_demo_uses_router_path_with_root_path(monkeypatch):
+    monkeypatch.setattr(settings, "vinculo_demo_only", True)
+    with TestClient(app, root_path="/edge") as client:
+        allowed = client.get("/edge/api/v1/health")
+        assert allowed.status_code == 200
+        assert allowed.headers["cache-control"] == "no-store"
+        blocked = client.get("/edge/api/v1/sales")
+        assert blocked.status_code == 404
+        assert blocked.json() == {"detail": "Ruta no disponible en Vínculo"}
+        assert "access-control-allow-origin" not in blocked.headers

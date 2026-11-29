@@ -41,17 +41,27 @@ ALLOWED_DEMO_API_EXACT = {
 }
 
 
+def _dispatched_path(request: Request) -> str:
+    """Match the path used by Starlette's router, including ASGI root_path."""
+    path = request.scope["path"]
+    root_path = request.scope.get("root_path", "")
+    if root_path and (path == root_path or path.startswith(f"{root_path}/")):
+        return path[len(root_path):]
+    return path
+
+
 @app.middleware("http")
 async def restrict_demo_surface(request: Request, call_next):
-    if settings.vinculo_demo_only and request.url.path.startswith("/api/"):
+    path = _dispatched_path(request)
+    if settings.vinculo_demo_only and path.startswith("/api/"):
         method = request.method.upper()
         if method == "OPTIONS" and request.headers.get("origin"):
             method = request.headers.get("access-control-request-method", "").upper()
-        key = (method, request.url.path.rstrip("/") or "/")
+        key = (method, path.rstrip("/") or "/")
         if key not in ALLOWED_DEMO_API_EXACT:
             return JSONResponse(status_code=404, content={"detail": "Ruta no disponible en Vínculo"},
                                 headers={"Cache-Control": "no-store"})
     response = await call_next(request)
-    if request.url.path.startswith("/api/v1/"):
+    if path.startswith("/api/v1/"):
         response.headers["Cache-Control"] = "no-store"
     return response
