@@ -45,6 +45,7 @@ ALLOWED_DEMO_API_EXACT = {
     ("GET", "/api/v1/merchants"),
     ("GET", "/api/v1/loyalty/analytics"),
     ("GET", "/api/v1/loyalty/intelligence"),
+    ("POST", "/api/v1/loyalty/intelligence/copilot"),
     ("POST", "/api/v1/loyalty/insights/explain"),
     ("GET", "/api/v1/loyalty/program"),
     ("PUT", "/api/v1/loyalty/program"),

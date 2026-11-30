@@ -43,6 +43,9 @@ export type IntelligenceOpportunity = { code: string; reason: string; indicators
 export type IntelligenceCard = { merchant_id: string; program_id: string; member_id: string; lifecycle: IntelligenceLifecycle; evidence: IntelligenceEvidence; signals: IntelligenceSignal[]; opportunities: IntelligenceOpportunity[] };
 export type IntelligenceAggregate = { members: number; lifecycle: Partial<Record<IntelligenceLifecycle, number>>; signals: Record<string, number>; opportunities: Record<string, number> };
 export type LoyaltyIntelligence = { merchant_id: string; as_of: string; rules_version: string; features_version: string; thresholds: { delay_ratio: number; high_inactivity_ratio: number; prolonged_interval_ratio: number; frequency_change_ratio: number }; merchant: IntelligenceAggregate; programs: ({ program_id: string } & IntelligenceAggregate)[]; cards: IntelligenceCard[] };
+export type CopilotTopic = "overview" | "activation" | "recovery" | "rewards" | "loyalty" | "behavior";
+export type CopilotEvidence = { key: string; label: string; value: number };
+export type CopilotAnswer = { mode: "rules" | "llm"; provider_status: "unconfigured" | "available" | "error"; topic: CopilotTopic; as_of: string; rules_version: string; evidence_level: "limited" | "adequate"; facts: CopilotEvidence[]; interpretation: string; recommendations: { code: string; title: string; reason: string; evidence: CopilotEvidence[] }[]; campaign_draft: { status: "draft"; title: string; audience_count: number; audience_basis: string; message: string } | null };
 export type LoyaltyDemoCashierConfig = { merchant_id: string; merchant_name: string; program_id: string; program_name: string; product_name: string; purchase_total: string; minimum_purchase: string; stamps_per_purchase: number; reward_stamps: number; payment_label: string };
 export type LoyaltyDemoPurchase = { purchase_id: string; member_id: string; display_name: string; purchase_total: string; stamps_awarded: number; balance: number; already_processed: boolean; simulated: true };
 export type LoyaltyRedemptionResult = { redemption_id: string; member_id: string; display_name: string; reward_name: string; stamps_spent: number; balance: number; already_consumed: boolean };
@@ -65,6 +68,7 @@ export const api = {
   consumeLoyaltyRedemption: (token: string) => request<LoyaltyRedemptionResult>("/loyalty/qr/redemption/consume", { method: "POST", body: JSON.stringify({ token }) }),
   loyaltyAnalytics: () => request<LoyaltyAnalytics>("/loyalty/analytics"),
   loyaltyIntelligence: () => request<LoyaltyIntelligence>("/loyalty/intelligence"),
+  askLoyaltyCopilot: (body: { question: string; draft_campaign?: boolean; previous_topic?: CopilotTopic }) => request<CopilotAnswer>("/loyalty/intelligence/copilot", { method: "POST", body: JSON.stringify(body) }),
   explainLoyaltyInsights: (explain_with_llm = false) => request<{ mode: "deterministic" | "llm"; explanation: string }>("/loyalty/insights/explain", { method: "POST", body: JSON.stringify({ explain_with_llm }) }),
   loyaltyDemoCashierConfig: () => request<LoyaltyDemoCashierConfig>("/loyalty/demo/cashier/config"),
   loyaltyDemoPurchase: (token: string) => request<LoyaltyDemoPurchase>("/loyalty/demo/cashier/purchase", { method: "POST", body: JSON.stringify({ token }) }),

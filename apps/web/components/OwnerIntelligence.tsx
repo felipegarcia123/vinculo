@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { api, type IntelligenceCard, type IntelligenceSignal, type LoyaltyIntelligence, type OwnerMember, type StaffContext } from "@/lib/api";
 import { distribution, filterIntelligenceCards, lifecycleLabels, lifecycleOrder, opportunityLabels, opportunityOrder, signalLabels, signalOrder } from "@/lib/intelligence-view.mjs";
 import { EmptyState, Icon, PageSkeleton } from "@/components/ProductUI";
+import { OwnerCopilot } from "@/components/OwnerCopilot";
 
 const count = (value: number) => new Intl.NumberFormat("es-CO").format(value);
 const label = (names: Record<string, string>, key: string) => names[key] ?? "Señal por revisar";
@@ -97,7 +98,7 @@ export function OwnerIntelligence({ members, programs, refreshKey }: { members: 
         <div className="intel-filters"><label>Etapa<select value={lifecycle} onChange={event => setFilter(setLifecycle, event.target.value)}><option value="">Todas</option>{lifecycleOrder.map(code => <option value={code} key={code}>{label(lifeNames, code)}</option>)}</select></label><label>Señal<select value={signal} onChange={event => setFilter(setSignal, event.target.value)}><option value="">Todas</option>{signalOrder.map(code => <option value={code} key={code}>{label(signalNames, code)}</option>)}</select></label><label>Oportunidad<select value={opportunity} onChange={event => setFilter(setOpportunity, event.target.value)}><option value="">Todas</option>{opportunityOrder.map(code => <option value={code} key={code}>{label(opportunityNames, code)}</option>)}</select></label>{data.programs.length > 1 && <label>Programa<select value={program} onChange={event => setFilter(setProgram, event.target.value)}><option value="">Todos</option>{data.programs.map(item => <option value={item.program_id} key={item.program_id}>{programNames.get(item.program_id) ?? `Programa ${item.program_id.slice(0, 8)}`}</option>)}</select></label>}</div>
         {filtered.length ? <><div className="intel-cards">{filtered.slice(0, visible).map(card => <Card key={card.member_id} card={card} memberName={memberNames.get(card.member_id)} programName={programNames.get(card.program_id)} />)}</div>{filtered.length > visible && <button type="button" className="button button--secondary intel-more" onClick={() => setVisible(value => value + 12)}>Mostrar más cartillas</button>}</> : <EmptyState icon="scan" title="No hay cartillas con estos filtros" description="Prueba otra combinación de etapa, señal u oportunidad." />}
       </>}
-      <div className="intel-copilot"><span className="icon-tile icon-tile--gold"><Icon name="spark" size={21} /></span><div><span className="eyebrow">Próximamente</span><strong>AI Business Copilot</strong><p>Un espacio para conversar sobre las señales de tu comercio. Todavía no está habilitado.</p></div></div>
+      <OwnerCopilot />
     </>}
   </section>;
 }

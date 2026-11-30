@@ -13,10 +13,12 @@ from app.core.db import get_db
 from app.models import (LoyaltyMember, LoyaltyProgram, LoyaltyRedemption, LoyaltyReward,
                         LoyaltyStampEntry, LoyaltyVisit, User)
 from app.schemas.loyalty import (LoyaltyProgramUpdate, LoyaltyQrIssueIn,
-                                 LoyaltyQrRedeemIn, LoyaltyInsightRequest, LoyaltyDemoPurchaseIn)
+                                 LoyaltyQrRedeemIn, LoyaltyInsightRequest, LoyaltyDemoPurchaseIn,
+                                 LoyaltyCopilotRequest)
 from app.services.account_view import customer_account, customer_accounts
 from app.services.customer_features import build_customer_features
 from app.services.customer_intelligence import build_customer_intelligence
+from app.services.business_copilot import answer_business_question
 from app.services.loyalty import balance
 from app.services.loyalty_demo import cashier_config, simulate_purchase
 from app.services.loyalty_qr import consume_redemption_qr, issue_qr
@@ -219,6 +221,12 @@ def loyalty_analytics(user: User = Depends(get_current_user), db: Session = Depe
 @router.get("/intelligence", dependencies=[Depends(require_owner)])
 def loyalty_intelligence(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     return build_customer_intelligence(db, user)
+
+
+@router.post("/intelligence/copilot", dependencies=[Depends(require_owner)])
+def loyalty_copilot(body: LoyaltyCopilotRequest, user: User = Depends(get_current_user),
+                   db: Session = Depends(get_db)):
+    return answer_business_question(db, user, body)
 
 
 @router.post("/insights/explain", dependencies=[Depends(require_owner)])
