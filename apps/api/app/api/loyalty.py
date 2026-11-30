@@ -1,6 +1,5 @@
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
-from statistics import median
 from uuid import UUID
 
 import httpx
@@ -12,10 +11,11 @@ from app.core.auth import get_current_user, require_owner, require_role
 from app.core.config import settings
 from app.core.db import get_db
 from app.models import (LoyaltyMember, LoyaltyProgram, LoyaltyRedemption, LoyaltyReward,
-                        LoyaltyStampEntry, LoyaltyVisit, Merchant, User)
+                        LoyaltyStampEntry, LoyaltyVisit, User)
 from app.schemas.loyalty import (LoyaltyProgramUpdate, LoyaltyQrIssueIn,
                                  LoyaltyQrRedeemIn, LoyaltyInsightRequest, LoyaltyDemoPurchaseIn)
 from app.services.account_view import customer_account, customer_accounts
+from app.services.customer_features import build_customer_features
 from app.services.loyalty import balance
 from app.services.loyalty_demo import cashier_config, simulate_purchase
 from app.services.loyalty_qr import consume_redemption_qr, issue_qr
@@ -147,40 +147,28 @@ def owner_members(user: User = Depends(get_current_user), db: Session = Depends(
              "balance": balance(db, member.id)} for member, program in rows]
 
 
-def _owner_metrics(db: Session, merchant: Merchant) -> dict:
+def _owner_metrics(db: Session, user: User) -> dict:
+    merchant = owner_merchant(db, user)
     now = datetime.now(timezone.utc)
     cutoff = now - timedelta(days=settings.loyalty_inactive_days)
     program_ids = [program.id for program in merchant_programs(db, merchant.id)]
-    program_by_id = {program.id: program for program in merchant_programs(db, merchant.id)}
-    members = db.scalars(select(LoyaltyMember).where(
-        LoyaltyMember.program_id.in_(program_ids), LoyaltyMember.active.is_(True))).all()
-    rows = db.execute(select(LoyaltyVisit.member_id, LoyaltyVisit.created_at).where(
-        LoyaltyVisit.program_id.in_(program_ids)).order_by(
-        LoyaltyVisit.member_id, LoyaltyVisit.created_at)).all()
-    by_member: dict[UUID, list[datetime]] = {}
-    for member_id, created_at in rows:
-        stamp = created_at.replace(tzinfo=timezone.utc) if created_at.tzinfo is None else created_at
-        by_member.setdefault(member_id, []).append(stamp)
+    features = build_customer_features(db, user, as_of=now).features
     inactive, pattern_breaks, insufficient = [], [], 0
-    balances: dict[UUID, int] = {}
-    for member in members:
-        dates = by_member.get(member.id, [])
-        last = dates[-1] if dates else None
+    for feature in features:
+        last = feature.last_visit
         if last is None or last < cutoff:
-            inactive.append({"member_id": str(member.id), "display_name": member.display_name,
+            inactive.append({"member_id": str(feature.member_id), "display_name": feature.display_name,
                              "last_visit": last.isoformat() if last else None,
                              "days_inactive": (now - last).days if last else None,
                              "never_visited": last is None})
-        if len(dates) >= 3:
-            intervals = [(b - a).total_seconds() / 86400 for a, b in zip(dates, dates[1:])]
-            usual_gap = median(intervals)
-            if (now - dates[-1]).total_seconds() / 86400 > max(7, usual_gap * 2):
-                pattern_breaks.append({"member_id": str(member.id), "display_name": member.display_name,
-                                       "last_visit": dates[-1].isoformat(), "usual_interval_days": round(usual_gap, 1),
-                                       "days_since_visit": (now - dates[-1]).days})
+        if feature.median_interval_days is not None:
+            usual_gap = feature.median_interval_days
+            if last is not None and (now - last).total_seconds() / 86400 > max(7, usual_gap * 2):
+                pattern_breaks.append({"member_id": str(feature.member_id), "display_name": feature.display_name,
+                                       "last_visit": last.isoformat(), "usual_interval_days": round(usual_gap, 1),
+                                       "days_since_visit": (now - last).days})
         else:
             insufficient += 1
-        balances[member.id] = balance(db, member.id)
     visits_30 = db.scalar(select(func.count()).select_from(LoyaltyVisit).where(
         LoyaltyVisit.program_id.in_(program_ids),
         LoyaltyVisit.created_at >= now - timedelta(days=30))) or 0
@@ -190,9 +178,8 @@ def _owner_metrics(db: Session, merchant: Merchant) -> dict:
     redemptions_30 = db.scalar(select(func.count()).select_from(LoyaltyRedemption).where(
         LoyaltyRedemption.program_id.in_(program_ids),
         LoyaltyRedemption.created_at >= now - timedelta(days=30))) or 0
-    eligible_near_reward = sum(1 for member in members if
-        member.program_id in program_by_id and balances[member.id] == program_by_id[member.program_id].reward_stamps - 1)
-    never_visited = sum(1 for member in members if not by_member.get(member.id))
+    eligible_near_reward = sum(feature.stamps_to_reward == 1 for feature in features)
+    never_visited = sum(feature.visits_total == 0 for feature in features)
     proposals = []
     if never_visited:
         proposals.append({"id": "welcome_members", "status": "DRAFT", "label": "Bienvenida a nuevos miembros",
@@ -215,7 +202,7 @@ def _owner_metrics(db: Session, merchant: Merchant) -> dict:
                           "suggestion": "Registrar visitas elegibles y volver a revisar las métricas.", "message": None})
     return {"merchant_id": str(merchant.id), "merchant_name": merchant.name,
             "as_of": now.isoformat(), "inactive_days": settings.loyalty_inactive_days,
-            "members_active": len(members), "visits_last_30_days": int(visits_30),
+            "members_active": len(features), "visits_last_30_days": int(visits_30),
             "stamps_earned_last_30_days": int(stamps_30), "redemptions_last_30_days": int(redemptions_30),
             "inactive_members": inactive, "pattern_breaks": pattern_breaks,
             "members_without_pattern_data": insufficient, "members_never_visited": never_visited,
@@ -225,13 +212,13 @@ def _owner_metrics(db: Session, merchant: Merchant) -> dict:
 
 @router.get("/analytics", dependencies=[Depends(require_owner)])
 def loyalty_analytics(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    return _owner_metrics(db, owner_merchant(db, user))
+    return _owner_metrics(db, user)
 
 
 @router.post("/insights/explain", dependencies=[Depends(require_owner)])
 def explain_insights(body: LoyaltyInsightRequest, user: User = Depends(get_current_user),
                      db: Session = Depends(get_db)):
-    metrics = _owner_metrics(db, owner_merchant(db, user))
+    metrics = _owner_metrics(db, user)
     deterministic = {"mode": "deterministic", "explanation": "Las propuestas se basan en visitas, sellos y canjes reales registrados. Permanecen como borradores; no se envían automáticamente.", "campaign_drafts": metrics["campaign_drafts"]}
     if not body.explain_with_llm or not metrics["llm_available"]:
         return deterministic
