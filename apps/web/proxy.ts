@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { stripChatgptUtmSource } from "@/lib/cleanChatgptUtm.mjs";
+import { isCustomerPage } from "@/lib/auth-routing.mjs";
 
 const pages = new Set(["/login", "/loyalty", "/loyalty/owner", "/loyalty/cashier"]);
 
@@ -11,7 +12,7 @@ export function proxy(request: NextRequest) {
 
   const path = request.nextUrl.pathname.replace(/\/$/, "") || "/";
   if (path === "/") return NextResponse.redirect(new URL("/login", request.url));
-  if (pages.has(path)) return NextResponse.next();
+  if (pages.has(path) || isCustomerPage(path)) return NextResponse.next();
   return new NextResponse(null, { status: 404, headers: { "Cache-Control": "no-store" } });
 }
 

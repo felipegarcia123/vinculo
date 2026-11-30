@@ -1,59 +1,52 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
-import { QRCodeSVG } from "qrcode.react";
-import { api, type LoyaltyAccount, type LoyaltyQr } from "@/lib/api";
-import { VinculoBrand } from "@/components/VinculoBrand";
+import Link from "next/link";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { EmptyState, Icon, PageSkeleton, SectionTitle } from "@/components/ProductUI";
+import { useAuthSession } from "@/components/AuthSessionContext";
+import { api, type CustomerAccountSummary, type Merchant } from "@/lib/api";
 
-export default function LoyaltyHomePage() {
-  const [account, setAccount] = useState<LoyaltyAccount | null>(null);
-  const [error, setError] = useState("");
+export default function MerchantDiscoveryPage() {
+  const session = useAuthSession();
+  const [merchants, setMerchants] = useState<Merchant[]>([]);
+  const [accounts, setAccounts] = useState<CustomerAccountSummary[]>([]);
+  const [query, setQuery] = useState("");
   const [loading, setLoading] = useState(true);
-  const [qr, setQr] = useState<LoyaltyQr | null>(null);
-  const [seconds, setSeconds] = useState(0);
-  const [busy, setBusy] = useState(false);
-  const refreshing = useRef(false);
-  const refresh = useCallback(async () => {
-    if (refreshing.current) return;
-    refreshing.current = true;
-    try { setAccount(await api.loyaltyMe()); setError(""); }
-    catch (cause) { setError(cause instanceof Error ? cause.message : "No fue posible cargar la cartilla"); }
-    finally { refreshing.current = false; setLoading(false); }
+  const [error, setError] = useState("");
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const [commerce, cards] = await Promise.all([api.merchants(), api.loyaltyAccounts()]);
+      setMerchants(commerce); setAccounts(cards); setError("");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "No fue posible cargar los comercios.");
+    } finally { setLoading(false); }
   }, []);
-  useEffect(() => {
-    void refresh();
-    const poll = window.setInterval(() => { if (document.visibilityState === "visible") void refresh(); }, 5000);
-    const onVisible = () => { if (document.visibilityState === "visible") void refresh(); };
-    document.addEventListener("visibilitychange", onVisible);
-    return () => { window.clearInterval(poll); document.removeEventListener("visibilitychange", onVisible); };
-  }, [refresh]);
-  useEffect(() => { if (!qr) return; const tick = () => setSeconds(Math.max(0, Math.ceil((Date.parse(qr.expires_at) - Date.now()) / 1000))); tick(); const timer = window.setInterval(tick, 1000); return () => window.clearInterval(timer); }, [qr]);
-  async function issue(purpose: "visit" | "redemption", reward_id?: string) {
-    setBusy(true); setError("");
-    try { setQr(await api.issueLoyaltyQr({ purpose, ...(reward_id ? { reward_id } : {}) })); }
-    catch (cause) { setError(cause instanceof Error ? cause.message : "No fue posible generar el QR"); }
-    finally { setBusy(false); }
-  }
-  function retry() {
-    setError("");
-    if (!account) setLoading(true);
-    void refresh();
-  }
-  return <main className="loyalty-home">
-    <header className="loyalty-brand-heading"><VinculoBrand compact /><p>Conecta con tus clientes. Premia su fidelidad.</p></header>
-    <h1>Tu fidelidad</h1>
-    {loading && !account && <p className="loyalty-feedback" role="status">Cargando tu cartilla…</p>}
-    {error && <div className="loyalty-feedback loyalty-feedback--error" role="alert"><p>{error}{account ? " Mostramos los últimos datos disponibles." : ""}</p>
-      <button type="button" className="loyalty-feedback__retry" onClick={retry}>Reintentar</button></div>}
-    {account && <section><h2>Hola, {account.display_name}</h2><p>{account.program}</p>
-      <p><strong>{account.balance}</strong> de {account.reward_stamps} sellos para el siguiente premio</p>
-      <div className="loyalty-progress" role="progressbar" aria-label="Progreso al premio" aria-valuenow={Math.min(account.balance, account.reward_stamps)} aria-valuemin={0} aria-valuemax={account.reward_stamps}><span style={{ width: `${Math.min(100, account.balance / account.reward_stamps * 100)}%` }} /></div>
-      <button disabled={busy} onClick={() => void issue("visit")}>Generar QR de visita</button>
-      {qr && seconds > 0 && <section className="loyalty-qr" aria-label="Código QR temporal"><QRCodeSVG value={qr.token} size={224} level="M" marginSize={4} title="QR temporal de fidelización" /><p>{qr.purpose === "visit" ? "Muestra este código en caja para vincular la compra" : `Canje: ${qr.reward_name}`}</p><strong>Vence en {seconds} s</strong><details><summary>Mostrar código manual</summary><code>{qr.token}</code></details></section>}
-      {qr && seconds === 0 && <p role="status">El QR venció. Genera uno nuevo.</p>}
-      <h3>Premios</h3>{account.rewards.length ? <ul>{account.rewards.map(reward => <li key={reward.id}>{reward.name} · {reward.stamps_cost} sellos{!reward.available ? " · Agotado" : account.balance < reward.stamps_cost ? ` · Te faltan ${reward.stamps_cost - account.balance} sellos` : ""} {reward.available && account.balance >= reward.stamps_cost && <button disabled={busy} onClick={() => void issue("redemption", reward.id)}>Generar QR de canje</button>}</li>)}</ul> : <p>Aún no hay premios disponibles.</p>}
-      <h3>Visitas</h3>{account.visits.length ? <ul>{account.visits.map(item => <li key={item.id}>{new Date(item.created_at).toLocaleString("es-CO")} · {item.stamps} sello(s) · ${Number(item.purchase_total).toLocaleString("es-CO")}</li>)}</ul> : <p>Aún no tienes visitas registradas.</p>}
-      <h3>Canjes</h3>{account.redemptions.length ? <ul>{account.redemptions.map(item => <li key={item.id}>{new Date(item.created_at).toLocaleString("es-CO")} · {item.reward_name} · {item.stamps_spent} sellos</li>)}</ul> : <p>Aún no tienes premios canjeados.</p>}
-    </section>}
+  useEffect(() => { void load(); }, [load]);
+
+  const matching = useMemo(() => {
+    const needle = query.trim().toLocaleLowerCase("es-CO");
+    return merchants.filter(merchant => !needle ||
+      `${merchant.name} ${merchant.sector} ${merchant.programs.map(program => program.name).join(" ")}`
+        .toLocaleLowerCase("es-CO").includes(needle));
+  }, [merchants, query]);
+  const firstName = session?.name.trim().split(/\s+/)[0] || "bienvenido";
+
+  return <main className="product-page discovery-page">
+    <div className="page-intro"><div><span className="eyebrow">Tu Vínculo con cada comercio</span><h1>Hola, {firstName}<span className="heading-period">.</span></h1><p>Encuentra comercios, únete a sus programas y lleva tus recompensas en un mismo lugar.</p></div></div>
+    {error && <div className="notice notice--error" role="alert"><Icon name="refresh" /><div><strong>No pudimos actualizar los comercios</strong><p>{error}</p></div><button type="button" className="text-button" onClick={() => void load()}>Reintentar</button></div>}
+    {loading && !merchants.length && !accounts.length && <PageSkeleton />}
+
+    {!loading && <>
+      <section className="product-section discovery-memberships"><SectionTitle eyebrow="Ya haces parte" title="Tus cartillas" />
+        {accounts.length ? <div className="membership-grid">{accounts.map(card => <Link className="membership-card" href={`/loyalty/program/${card.program_id}`} key={card.member_id}><span className="membership-card__mark"><Icon name="wallet" size={22} /></span><span className="membership-card__merchant">{card.merchant_name}</span><strong>{card.program_name}</strong><span className="membership-card__balance">{card.balance} <small>de {card.reward_stamps} sellos</small></span><span className="membership-card__action">Ver cartilla <Icon name="arrow" size={16} /></span></Link>)}</div> : <EmptyState icon="wallet" title="Aún no tienes cartillas" description="Explora los comercios y únete al programa que más te interese." />}
+      </section>
+
+      <section className="product-section discovery-commerce"><SectionTitle eyebrow="Cerca de tus intereses" title="Explora comercios" />
+        <label className="merchant-search"><Icon name="scan" size={18} /><span className="sr-only">Buscar comercios</span><input value={query} onChange={event => setQuery(event.target.value)} placeholder="Busca por comercio, sector o programa" type="search" /></label>
+        {matching.length ? <div className="merchant-grid">{matching.map(merchant => <Link className="merchant-card" href={`/loyalty/merchant/${merchant.id}`} key={merchant.id}><span className="merchant-card__symbol">{merchant.name.slice(0, 1).toLocaleUpperCase("es-CO")}</span><span className="merchant-card__sector">{merchant.sector}</span><h3>{merchant.name}</h3><p>{merchant.programs.length ? merchant.programs.map(program => program.name).join(" · ") : "Programa por anunciar"}</p><span className="merchant-card__action">Conocer comercio <Icon name="arrow" size={17} /></span></Link>)}</div> : <EmptyState icon="scan" title={query ? "No encontramos coincidencias" : "Aún no hay comercios"} description={query ? "Prueba otro nombre o sector." : "Los comercios disponibles aparecerán aquí."} />}
+      </section>
+    </>}
   </main>;
 }

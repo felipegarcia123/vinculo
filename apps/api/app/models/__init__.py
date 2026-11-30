@@ -1,6 +1,8 @@
-from app.models.entities import (AuthSession, LoginAttemptEvent, LoyaltyMember, LoyaltyProgram,
+from app.models.entities import (AuthSession, CashierAssignment, LoginAttemptEvent, Merchant, MerchantBranch,
+                                 LoyaltyMember, LoyaltyProgram,
                                  LoyaltyPurchase, LoyaltyRedemption, LoyaltyReward, LoyaltyStampEntry,
                                  LoyaltyVisit, User)
 
-__all__ = ["AuthSession", "LoginAttemptEvent", "LoyaltyMember", "LoyaltyProgram", "LoyaltyPurchase",
+__all__ = ["AuthSession", "CashierAssignment", "LoginAttemptEvent", "Merchant", "MerchantBranch",
+           "LoyaltyMember", "LoyaltyProgram", "LoyaltyPurchase",
            "LoyaltyRedemption", "LoyaltyReward", "LoyaltyStampEntry", "LoyaltyVisit", "User"]

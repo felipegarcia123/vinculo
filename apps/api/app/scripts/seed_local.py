@@ -6,7 +6,7 @@ from sqlalchemy import select, text
 from app.core.auth import hash_password
 from app.core.config import settings
 from app.core.db import SessionLocal
-from app.models import LoyaltyMember, LoyaltyProgram, LoyaltyReward, User
+from app.models import CashierAssignment, LoyaltyMember, LoyaltyProgram, LoyaltyReward, Merchant, User
 
 
 def seed() -> None:
@@ -26,7 +26,7 @@ def seed() -> None:
         raise SystemExit("Local demo usernames and passwords must be unique")
     with SessionLocal() as db:
         revision = db.execute(text("SELECT version_num FROM alembic_version")).scalar_one_or_none()
-        if revision != "0001_vinculo_baseline":
+        if revision != "0002_merchants_and_program_scope":
             raise SystemExit("Seed requires the Vínculo baseline migration")
         if db.scalar(select(User.id).limit(1)) or db.scalar(select(LoyaltyMember.id).limit(1)):
             raise SystemExit("Refusing to seed a database that already contains demo accounts or members")
@@ -40,7 +40,14 @@ def seed() -> None:
                         password_hash=hash_password(password), role=role, active=True)
             db.add(user); users[role] = user
         db.flush()
-        db.add(LoyaltyMember(user_id=users["customer"].id, display_name="Cliente ficticio Vínculo"))
+        merchant = db.scalar(select(Merchant).where(Merchant.slug == "vinculo-demo"))
+        if merchant is None or merchant.owner_user_id is not None:
+            raise SystemExit("Legacy demo merchant is unavailable or already owned")
+        merchant.owner_user_id = users["owner"].id
+        merchant.active = True
+        db.add(CashierAssignment(user_id=users["cashier"].id, merchant_id=merchant.id))
+        db.add(LoyaltyMember(user_id=users["customer"].id, program_id=program.id,
+                             display_name="Cliente ficticio Vínculo"))
         db.commit()
     print("Vínculo local demo accounts created. Passwords were not printed.")
 

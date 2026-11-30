@@ -5,7 +5,7 @@ from sqlalchemy import create_engine, func, select
 from sqlalchemy.orm import Session
 
 from app.core.db import Base
-from app.models import LoyaltyMember, User
+from app.models import LoyaltyMember, LoyaltyProgram, LoyaltyReward, Merchant, MerchantBranch, User
 from app.scripts.seed_remote_demo import (
     EXPECTED_DATABASE,
     EXPECTED_PROJECT_SLUG,
@@ -145,6 +145,16 @@ def test_remote_seed_creates_only_fictional_roles_and_customer_member():
     }
     try:
         with Session(engine) as db:
+            merchant = Merchant(slug="vinculo-demo", name="Comercio de demostración",
+                                sector="general", active=False)
+            db.add(merchant); db.flush()
+            db.add(MerchantBranch(merchant_id=merchant.id, name="Sucursal principal"))
+            program = LoyaltyProgram(merchant_id=merchant.id, code="DEMO_FIVE_STAMPS",
+                                     name="Cartilla de barrio", minimum_purchase=10000,
+                                     stamps_per_purchase=1, reward_stamps=5)
+            db.add(program); db.flush()
+            db.add(LoyaltyReward(program_id=program.id, name="Premio de fidelidad",
+                                 stamps_cost=5, active=True))
             insert_demo_accounts(db, passwords)
             db.commit()
             users = db.execute(select(User.username, User.role, User.active, User.password_hash)).all()
@@ -184,7 +194,8 @@ def test_seed_refuses_nonempty_or_nonbaseline_database(monkeypatch):
             assert schema == "public"
             return ["alembic_version", "auth_sessions", "login_attempt_events", "loyalty_members",
                     "loyalty_programs", "loyalty_purchases", "loyalty_redemptions", "loyalty_rewards",
-                    "loyalty_stamp_entries", "loyalty_visits", "users"]
+                    "loyalty_stamp_entries", "loyalty_visits", "users",
+                    "cashier_assignments", "merchant_branches", "merchants"]
 
     class FakeConnection:
         def __init__(self):
@@ -196,7 +207,7 @@ def test_seed_refuses_nonempty_or_nonbaseline_database(monkeypatch):
         def execute(self, statement):
             sql = str(statement)
             if "version_num" in sql:
-                return FakeResult("0034" if self.bad_revision else "0001_vinculo_baseline")
+                return FakeResult("0034" if self.bad_revision else "0002_merchants_and_program_scope")
             if "current_database" in sql:
                 return FakeResult(EXPECTED_DATABASE)
             if "FROM public.loyalty_programs" in sql:
@@ -204,7 +215,8 @@ def test_seed_refuses_nonempty_or_nonbaseline_database(monkeypatch):
             if "FROM public.loyalty_rewards" in sql:
                 return FakeResult(self.reward)
             table_name = statement.get_final_froms()[0].name
-            count = 1 if table_name in {"loyalty_programs", "loyalty_rewards"} else int(self.nonempty)
+            count = 1 if table_name in {"loyalty_programs", "loyalty_rewards", "merchants",
+                                         "merchant_branches"} else int(self.nonempty)
             return FakeResult(count)
 
     monkeypatch.setattr("app.scripts.seed_remote_demo.inspect", lambda _connection: FakeInspector())

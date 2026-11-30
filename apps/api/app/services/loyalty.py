@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.models import (LoyaltyMember, LoyaltyProgram, LoyaltyPurchase, LoyaltyRedemption, LoyaltyReward,
                         LoyaltyStampEntry, LoyaltyVisit, User)
+from app.services.merchant_context import cashier_merchant
 
 
 def balance(db: Session, member_id: UUID) -> int:
@@ -23,15 +24,17 @@ def award_completed_purchase(db: Session, purchase: LoyaltyPurchase, cashier: Us
         return existing
     member = db.scalar(select(LoyaltyMember).where(
         LoyaltyMember.id == purchase.member_id, LoyaltyMember.active.is_(True)))
-    program = db.scalar(select(LoyaltyProgram).where(LoyaltyProgram.active.is_(True)).order_by(
-        LoyaltyProgram.created_at).limit(1))
-    if not member or not program or Decimal(purchase.total) < Decimal(program.minimum_purchase):
+    program = db.get(LoyaltyProgram, purchase.program_id)
+    if program is not None and cashier_merchant(db, cashier).id != program.merchant_id:
+        raise HTTPException(403, "El cajero no pertenece a este comercio")
+    if (not member or not program or not program.active or member.program_id != program.id
+            or Decimal(purchase.total) < Decimal(program.minimum_purchase)):
         return None
     visit = LoyaltyVisit(program_id=program.id, member_id=member.id, purchase_id=purchase.id,
                          cashier_id=cashier.id, purchase_total=purchase.total)
     db.add(visit)
     db.flush()
-    db.add(LoyaltyStampEntry(member_id=member.id, visit_id=visit.id,
+    db.add(LoyaltyStampEntry(program_id=program.id, member_id=member.id, visit_id=visit.id,
                              amount=program.stamps_per_purchase, reason="PURCHASE"))
     return visit
 
@@ -52,15 +55,23 @@ def redeem_reward(db: Session, member_id: UUID, reward_id: UUID, cashier: User,
             LoyaltyReward.id == reward_id, LoyaltyReward.active.is_(True)).with_for_update())
         if not member or not reward:
             raise HTTPException(404, "Miembro o premio no encontrado")
+        if member.program_id != reward.program_id:
+            raise HTTPException(403, "El premio no pertenece a esta cartilla")
+        program = db.get(LoyaltyProgram, member.program_id)
+        if program is None or not program.active or cashier_merchant(db, cashier).id != program.merchant_id:
+            raise HTTPException(403, "El cajero no pertenece a este comercio")
+        if member.user_id == cashier.id:
+            raise HTTPException(403, "No puedes canjear tu propia recompensa")
         if reward.stock is not None and reward.stock < 1:
             raise HTTPException(409, "Premio agotado")
         if balance(db, member_id) < reward.stamps_cost:
             raise HTTPException(409, "Sellos insuficientes")
-        redemption = LoyaltyRedemption(member_id=member.id, reward_id=reward.id, cashier_id=cashier.id,
+        redemption = LoyaltyRedemption(program_id=member.program_id, member_id=member.id,
+                                       reward_id=reward.id, cashier_id=cashier.id,
                                        stamps_spent=reward.stamps_cost, idempotency_key=idempotency_key)
         db.add(redemption)
         db.flush()
-        db.add(LoyaltyStampEntry(member_id=member.id, redemption_id=redemption.id,
+        db.add(LoyaltyStampEntry(program_id=member.program_id, member_id=member.id, redemption_id=redemption.id,
                                  amount=-reward.stamps_cost, reason="REDEMPTION"))
         if reward.stock is not None:
             reward.stock -= 1

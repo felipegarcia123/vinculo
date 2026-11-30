@@ -22,6 +22,7 @@ from sqlalchemy.pool import NullPool
 from app.core.auth import hash_password
 from app.models import (
     AuthSession,
+    CashierAssignment,
     LoginAttemptEvent,
     LoyaltyMember,
     LoyaltyProgram,
@@ -30,19 +31,22 @@ from app.models import (
     LoyaltyReward,
     LoyaltyStampEntry,
     LoyaltyVisit,
+    Merchant,
+    MerchantBranch,
     User,
 )
 
-BASELINE_REVISION = "0001_vinculo_baseline"
+BASELINE_REVISION = "0002_merchants_and_program_scope"
 EXPECTED_DATABASE = "vinculo_demo"
 EXPECTED_PROJECT_SLUG = "vinculo-preview"
 TABLES = {
     "alembic_version", "auth_sessions", "login_attempt_events", "loyalty_members",
     "loyalty_programs", "loyalty_purchases", "loyalty_redemptions", "loyalty_rewards",
     "loyalty_stamp_entries", "loyalty_visits", "users",
+    "cashier_assignments", "merchant_branches", "merchants",
 }
 EMPTY_TABLES = (
-    AuthSession, LoginAttemptEvent, LoyaltyMember, LoyaltyPurchase,
+    AuthSession, CashierAssignment, LoginAttemptEvent, LoyaltyMember, LoyaltyPurchase,
     LoyaltyRedemption, LoyaltyStampEntry, LoyaltyVisit, User,
 )
 ACCOUNTS = (
@@ -162,7 +166,7 @@ def verify_empty_baseline(connection) -> None:
         raise SeedSafetyError("Database schema is not the exact fresh Vínculo baseline")
     revision = connection.execute(text("SELECT version_num FROM public.alembic_version")).scalar_one_or_none()
     if revision != BASELINE_REVISION:
-        raise SeedSafetyError("Database must be at migration 0001_vinculo_baseline")
+        raise SeedSafetyError("Database must be at migration 0002_merchants_and_program_scope")
     if connection.execute(text("SELECT current_database()")).scalar_one() != EXPECTED_DATABASE:
         raise SeedSafetyError("Connected database name does not match the authorized Vínculo database")
     for model in EMPTY_TABLES:
@@ -172,6 +176,10 @@ def verify_empty_baseline(connection) -> None:
         raise SeedSafetyError("Fresh baseline must contain exactly one demo loyalty program")
     if connection.execute(select(func.count()).select_from(LoyaltyReward)).scalar_one() != 1:
         raise SeedSafetyError("Fresh baseline must contain exactly one demo reward")
+    if connection.execute(select(func.count()).select_from(Merchant)).scalar_one() != 1:
+        raise SeedSafetyError("Fresh schema must contain exactly one pending demo merchant")
+    if connection.execute(select(func.count()).select_from(MerchantBranch)).scalar_one() != 1:
+        raise SeedSafetyError("Fresh schema must contain one main branch")
     program = connection.execute(text(
         "SELECT id, code, active, minimum_purchase, stamps_per_purchase, reward_stamps "
         "FROM public.loyalty_programs"
@@ -210,6 +218,10 @@ def collect_passwords(
 
 
 def insert_demo_accounts(db: Session, passwords: Mapping[str, str]) -> None:
+    merchant = db.scalar(select(Merchant).where(Merchant.slug == "vinculo-demo"))
+    program = db.scalar(select(LoyaltyProgram).where(LoyaltyProgram.code == "DEMO_FIVE_STAMPS"))
+    if merchant is None or merchant.owner_user_id is not None or merchant.active or program is None:
+        raise SeedSafetyError("Pending demo merchant and program are required")
     created: dict[str, User] = {}
     for username, role in ACCOUNTS:
         user = User(
@@ -222,7 +234,11 @@ def insert_demo_accounts(db: Session, passwords: Mapping[str, str]) -> None:
         db.add(user)
         created[role] = user
     db.flush()
-    db.add(LoyaltyMember(user_id=created["customer"].id, display_name="Cliente ficticio Vínculo"))
+    merchant.owner_user_id = created["owner"].id
+    merchant.active = True
+    db.add(CashierAssignment(user_id=created["cashier"].id, merchant_id=merchant.id))
+    db.add(LoyaltyMember(user_id=created["customer"].id, program_id=program.id,
+                         display_name="Cliente ficticio Vínculo"))
 
 
 def run(env: Mapping[str, str] = os.environ, prompt: Callable[[str], str] = getpass.getpass) -> None:

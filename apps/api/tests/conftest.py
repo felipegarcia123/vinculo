@@ -13,7 +13,8 @@ from app.core.auth import CSRF_COOKIE, get_current_user, hash_password
 from app.core.config import settings
 from app.core.db import Base, get_db
 from app.main import app
-from app.models import LoyaltyMember, LoyaltyProgram, LoyaltyReward, User
+from app.models import (CashierAssignment, LoyaltyMember, LoyaltyProgram, LoyaltyReward,
+                        Merchant, MerchantBranch, User)
 
 
 @pytest.fixture
@@ -41,13 +42,18 @@ def auth_context(monkeypatch):
                         role=role, active=True) for role in ("owner", "cashier", "customer", "customer2")}
     users["customer2"].role = "customer"
     db.add_all(users.values()); db.flush()
-    program = LoyaltyProgram(code="TEST", name="Programa de pruebas", minimum_purchase=Decimal("10000"),
+    merchant = Merchant(slug="test-shop", name="Comercio de pruebas", sector="cafetería",
+                        owner_user_id=users["owner"].id, active=True)
+    db.add(merchant); db.flush()
+    db.add(MerchantBranch(merchant_id=merchant.id, name="Sucursal principal"))
+    db.add(CashierAssignment(user_id=users["cashier"].id, merchant_id=merchant.id))
+    program = LoyaltyProgram(merchant_id=merchant.id, code="TEST", name="Programa de pruebas", minimum_purchase=Decimal("10000"),
                              stamps_per_purchase=1, reward_stamps=5)
     db.add(program); db.flush()
     reward = LoyaltyReward(program_id=program.id, name="Premio", stamps_cost=5, stock=5, active=True)
     db.add(reward); db.flush()
-    members = [LoyaltyMember(user_id=users["customer"].id, display_name="Cliente uno"),
-               LoyaltyMember(user_id=users["customer2"].id, display_name="Cliente dos")]
+    members = [LoyaltyMember(user_id=users["customer"].id, program_id=program.id, display_name="Cliente uno"),
+               LoyaltyMember(user_id=users["customer2"].id, program_id=program.id, display_name="Cliente dos")]
     db.add_all(members); db.commit()
 
     def override_db():
