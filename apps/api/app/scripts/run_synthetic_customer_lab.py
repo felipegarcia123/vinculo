@@ -53,7 +53,11 @@ def _write_csv(directory: Path, size: int, features, labels: dict) -> None:
                "visits_30_days", "visits_90_days", "frequency_per_30_days",
                "median_interval_days", "stamps_earned", "stamps_spent", "balance",
                "redemption_count", "reward_stamps", "stamps_to_reward", "reward_progress_percent",
-               "reference_source", "reference_days")
+               "reference_source", "reference_days", "joined_at", "last_visit",
+               "visits_0_30_days", "visits_30_60_days", "visits_60_90_days",
+               "frequency_change_30_days", "frequency_ratio_30_days", "inactivity_ratio",
+               "longest_interval_days", "last_interval_days", "distinct_visit_days",
+               "temporal_evidence_status")
     with feature_path.open("w", newline="", encoding="utf-8") as output:
         writer = csv.DictWriter(output, fieldnames=columns)
         writer.writeheader()
@@ -89,6 +93,7 @@ def _evaluate(db: Session, scenario, csv_dir: Path | None) -> dict:
     by_merchant = {}
     all_features = []
     evidence = Counter()
+    temporal_evidence = Counter()
     for merchant_id, owner_id in scenario.owner_ids.items():
         owner = db.get(User, owner_id)
         statements = []
@@ -114,7 +119,13 @@ def _evaluate(db: Session, scenario, csv_dir: Path | None) -> dict:
             assert item.last_visit == truth.last_visit
             assert item.last_visit is None or item.last_visit <= scenario.as_of
             assert item.as_of == scenario.as_of and not hasattr(item, "archetype")
+            assert item.visits_30_days == item.visits_0_30_days
+            assert item.visits_90_days == (item.visits_0_30_days + item.visits_30_60_days
+                                           + item.visits_60_90_days)
+            assert item.last_interval_days is None or item.longest_interval_days >= item.last_interval_days
+            assert item.frequency_ratio_30_days is None or item.frequency_ratio_30_days >= 0
             evidence[item.evidence_status] += 1
+            temporal_evidence[item.temporal_evidence_status] += 1
         all_features.extend(batch.features)
         by_merchant[str(merchant_id)] = {"memberships": len(batch.features),
                                         "feature_seconds": round(elapsed, 4),
@@ -125,7 +136,8 @@ def _evaluate(db: Session, scenario, csv_dir: Path | None) -> dict:
         _write_csv(csv_dir, scenario.size, all_features, scenario.labels)
     return {**actual_counts, "archetypes_users": scenario.archetypes_users,
             "archetypes_memberships": scenario.archetypes_memberships,
-            "evidence_statuses": dict(evidence), "by_merchant": by_merchant}
+            "evidence_statuses": dict(evidence),
+            "temporal_evidence_statuses": dict(temporal_evidence), "by_merchant": by_merchant}
 
 
 def main() -> None:
