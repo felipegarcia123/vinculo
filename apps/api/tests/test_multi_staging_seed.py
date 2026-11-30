@@ -8,7 +8,8 @@ from app.core.db import Base
 from app.models import (CashierAssignment, LoyaltyMember, LoyaltyProgram, LoyaltyPurchase,
                         LoyaltyRedemption, LoyaltyReward, LoyaltyStampEntry, LoyaltyVisit,
                         Merchant, MerchantBranch, User)
-from app.scripts.seed_multi_staging import (BRANCH_ID, DATABASE, HOST, PROJECT_ID, SHOPS,
+from app.scripts.seed_multi_staging import (BRANCH_ID, DATABASE, HOST, MANUAL_CONFIRMATION,
+                                            PROJECT_ID, SHOPS,
                                             _legacy_snapshot, account_usernames, seed,
                                             validate_target)
 from app.services.loyalty import award_completed_purchase, redeem_reward
@@ -20,6 +21,7 @@ def test_target_requires_exact_existing_neon_project_branch_host_database_and_ro
         "VINCULO_MULTI_EXPECTED_PROJECT_ID": PROJECT_ID,
         "VINCULO_MULTI_EXPECTED_BRANCH_ID": BRANCH_ID,
         "VINCULO_MULTI_EXPECTED_HOST": HOST,
+        "VINCULO_MULTI_MANUAL_CONFIRMATION": MANUAL_CONFIRMATION,
         "VINCULO_MULTI_SEED_DATABASE_URL":
             f"postgresql+psycopg://vinculo_demo_owner:fictional@{HOST}:5432/{DATABASE}?sslmode=require",
     }
@@ -28,6 +30,7 @@ def test_target_requires_exact_existing_neon_project_branch_host_database_and_ro
         ("VINCULO_MULTI_EXPECTED_PROJECT_ID", "other-project"),
         ("VINCULO_MULTI_EXPECTED_BRANCH_ID", "br-other"),
         ("VINCULO_MULTI_EXPECTED_HOST", "ep-other.neon.tech"),
+        ("VINCULO_MULTI_MANUAL_CONFIRMATION", "unconfirmed"),
         ("VINCULO_MULTI_SEED_DATABASE_URL", env["VINCULO_MULTI_SEED_DATABASE_URL"].replace(
             DATABASE, "other_database")),
     ):

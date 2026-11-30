@@ -20,7 +20,7 @@ from app.core.auth import hash_password
 from app.models import (CashierAssignment, LoyaltyMember, LoyaltyProgram, LoyaltyPurchase,
                         LoyaltyRedemption, LoyaltyReward, LoyaltyStampEntry, LoyaltyVisit,
                         Merchant, MerchantBranch, User)
-from app.scripts.seed_remote_demo import SeedTarget, verify_neon_control_plane
+from app.scripts.seed_remote_demo import SeedTarget
 from app.services.loyalty import award_completed_purchase
 
 REVISION = "0002_merchants_and_program_scope"
@@ -30,6 +30,7 @@ HOST = "ep-billowing-sound-becjeed5.c-9.us-east-2.aws.neon.tech"
 DATABASE = "vinculo_demo"
 ROLE = "vinculo_demo_owner"
 LEGACY_CUSTOMER = "vinculo-customer"
+MANUAL_CONFIRMATION = f"NEON_CONSOLE:{PROJECT_ID}:{BRANCH_ID}:{HOST}:{DATABASE}"
 
 # Mercado's reward is a label; no monetary discount or payment is applied.
 SHOPS = (
@@ -53,6 +54,8 @@ def validate_target(env: Mapping[str, str]) -> SeedTarget:
             or env.get("VINCULO_MULTI_EXPECTED_BRANCH_ID") != BRANCH_ID
             or env.get("VINCULO_MULTI_EXPECTED_HOST", "").lower().rstrip(".") != HOST):
         raise ValueError("The confirmed Neon project, branch or host does not match Vínculo")
+    if env.get("VINCULO_MULTI_MANUAL_CONFIRMATION") != MANUAL_CONFIRMATION:
+        raise ValueError("Explicit Neon Console confirmation is required")
     try:
         url = make_url(env.get("VINCULO_MULTI_SEED_DATABASE_URL", ""))
     except Exception:
@@ -65,13 +68,6 @@ def validate_target(env: Mapping[str, str]) -> SeedTarget:
         raise ValueError("Seed URL does not match the approved direct Vínculo target")
     return SeedTarget(url=url, host=host, database=DATABASE,
                       project_id=PROJECT_ID, branch_id=BRANCH_ID)
-
-
-def verify_target_metadata(target: SeedTarget, env: Mapping[str, str]) -> None:
-    verify_neon_control_plane(target, {
-        "NEON_API_KEY": env.get("NEON_API_KEY", ""),
-        "VINCULO_SEED_BRANCH_NAME": "production",
-    })
 
 
 def _legacy(db: Session) -> tuple[Merchant, LoyaltyProgram, User]:
@@ -215,7 +211,6 @@ def seed(db: Session, passwords: Mapping[str, str]) -> str:
 def main() -> None:
     env = dict(os.environ)
     target = validate_target(env)
-    verify_target_metadata(target, env)
     if not sys.stdin.isatty():
         raise ValueError("Run from a private interactive terminal")
     engine = create_engine(target.url, poolclass=NullPool, pool_pre_ping=True)
@@ -225,9 +220,6 @@ def main() -> None:
             if _seeded(db, customer):
                 print("Additional commerce data already present; no changes made")
                 return
-            confirmation = f"ADD MULTI {PROJECT_ID} {BRANCH_ID} {DATABASE}"
-            if input(f"Type exactly '{confirmation}' to add three fictional commerces: ").strip() != confirmation:
-                raise ValueError("Target confirmation did not match")
             passwords = {}
             try:
                 for username in account_usernames():

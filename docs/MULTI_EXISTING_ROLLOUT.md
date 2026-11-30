@@ -41,8 +41,9 @@ confirmar estos datos en Neon antes de cualquier escritura; pueden haber cambiad
 
 1. Mantener la demo sin escrituras. En la sesión privada del operador, obtener
    la URL directa con TLS sin mostrarla y asignarla temporalmente a
-   `DATABASE_URL`. Validar estructuralmente host, base, rol y proyecto/branch
-   con la API de Neon. No utilizar la URL del pooler para Alembic.
+   `DATABASE_URL`. Confirmar manualmente Project ID, Branch ID y host en Neon
+   Console; validar estructuralmente host, base, rol y TLS antes de Alembic.
+   No utilizar la URL del pooler para Alembic.
 2. Desde `apps/api`, ejecutar `uv run --locked alembic -c alembic.ini current`.
    Exigir `0001_vinculo_baseline`. Ejecutar una sola vez
    `uv run --locked alembic -c alembic.ini upgrade head` y confirmar
@@ -55,10 +56,12 @@ confirmar estos datos en Neon antes de cualquier escritura; pueden haber cambiad
    confirmar el respaldo, la revisión 0002 y el destino. Requiere en el entorno
    temporal `VINCULO_ALLOW_MULTI_EXISTING_SEED=vinc-multi-001`,
    `VINCULO_MULTI_EXPECTED_PROJECT_ID`, `VINCULO_MULTI_EXPECTED_BRANCH_ID`,
-   `VINCULO_MULTI_EXPECTED_HOST`, `VINCULO_MULTI_SEED_DATABASE_URL` y
-   `NEON_API_KEY` con permisos del proyecto. El script verifica Neon, pide una
-   confirmación exacta y seis contraseñas nuevas por prompt privado. No
-   reutilizar contraseñas anteriores. Custodiar las nuevas en un gestor privado.
+   `VINCULO_MULTI_EXPECTED_HOST`, `VINCULO_MULTI_MANUAL_CONFIRMATION` y
+   `VINCULO_MULTI_SEED_DATABASE_URL`. El operador introduce los tres
+   identificadores observados en Neon Console antes de migrar; el script exige
+   su coincidencia exacta, valida la URL y solicita seis contraseñas nuevas
+   por prompt privado. No reutilizar contraseñas anteriores. Custodiar las
+   nuevas en un gestor privado.
 5. Confirmar cuatro comercios en total (el original más Café Aurora, Mercado
    Central y Distrito Barber), seis cuentas nuevas, una cuenta cliente global,
    programas de 5/10/6 sellos y avances de 2/6/5. Verificar que la huella
@@ -72,7 +75,7 @@ confirmar estos datos en Neon antes de cualquier escritura; pueden haber cambiad
 7. Validar en el despliegue protegido salud, login, descubrimiento de cuatro
    comercios, tres cartillas nuevas, dashboard de cada propietario y contexto de
    cada cajero. No generar compras ni canjes de evaluación en esta verificación.
-   Retirar variables temporales y revocar el token temporal de Neon.
+   Retirar las variables temporales de la sesión.
 
 Si cualquier puerta falla, no avanzar. No restaurar ni reejecutar migración o
 seed automáticamente. Un rollback de código puede ser incompatible con 0002;
