@@ -8,6 +8,7 @@ from collections import Counter
 from datetime import datetime
 from pathlib import Path
 from time import perf_counter
+from uuid import UUID
 
 from sqlalchemy import create_engine, event, func, insert, inspect, select, text
 from sqlalchemy.engine import make_url
@@ -18,6 +19,7 @@ from app.core.db import Base
 from app.models import (LoyaltyMember, LoyaltyPurchase, LoyaltyRedemption, LoyaltyStampEntry,
                         LoyaltyVisit, User)
 from app.services.customer_features import build_customer_features
+from app.services.customer_intelligence import evaluate_customer_features
 from app.services.synthetic_customer_lab import INSERT_ORDER, generate_scenario
 
 
@@ -70,7 +72,7 @@ def _write_csv(directory: Path, size: int, features, labels: dict) -> None:
             writer.writerow((member_id, archetype))
 
 
-def _evaluate(db: Session, scenario, csv_dir: Path | None) -> dict:
+def _evaluate(db: Session, scenario, csv_dir: Path | None, assess_intelligence: bool = False) -> dict:
     actual_counts = {
         "users": int(db.scalar(select(func.count()).select_from(User).where(User.role == "customer"))),
         "memberships": int(db.scalar(select(func.count()).select_from(LoyaltyMember))),
@@ -94,6 +96,7 @@ def _evaluate(db: Session, scenario, csv_dir: Path | None) -> dict:
     all_features = []
     evidence = Counter()
     temporal_evidence = Counter()
+    intelligence_cards = []
     for merchant_id, owner_id in scenario.owner_ids.items():
         owner = db.get(User, owner_id)
         statements = []
@@ -127,6 +130,8 @@ def _evaluate(db: Session, scenario, csv_dir: Path | None) -> dict:
             evidence[item.evidence_status] += 1
             temporal_evidence[item.temporal_evidence_status] += 1
         all_features.extend(batch.features)
+        if assess_intelligence:
+            intelligence_cards.extend(evaluate_customer_features(batch)["cards"])
         by_merchant[str(merchant_id)] = {"memberships": len(batch.features),
                                         "feature_seconds": round(elapsed, 4),
                                         "select_queries": len(statements)}
@@ -134,10 +139,34 @@ def _evaluate(db: Session, scenario, csv_dir: Path | None) -> dict:
     assert {item.member_id for item in all_features} == set(scenario.labels)
     if csv_dir is not None:
         _write_csv(csv_dir, scenario.size, all_features, scenario.labels)
+    intelligence = None
+    if assess_intelligence:
+        assert len(intelligence_cards) == len(all_features)
+        by_archetype = {}
+        for archetype in sorted(set(scenario.labels.values())):
+            subset = [card for card in intelligence_cards
+                      if scenario.labels[UUID(card["member_id"])] == archetype]
+            by_archetype[archetype] = {
+                "memberships": len(subset),
+                "signals": dict(Counter(signal["code"] for card in subset for signal in card["signals"])),
+                "opportunities": dict(Counter(opportunity["code"] for card in subset
+                                              for opportunity in card["opportunities"]))}
+        intelligence = {
+            "rules_version": "customer-intelligence-v1",
+            "cards_with_signals": sum(bool(card["signals"]) for card in intelligence_cards),
+            "cards_with_opportunities": sum(bool(card["opportunities"]) for card in intelligence_cards),
+            "cards_with_multiple_opportunities": sum(len(card["opportunities"]) > 1 for card in intelligence_cards),
+            "lifecycle": dict(Counter(card["lifecycle"] for card in intelligence_cards)),
+            "signals": dict(Counter(signal["code"] for card in intelligence_cards for signal in card["signals"])),
+            "opportunities": dict(Counter(opportunity["code"] for card in intelligence_cards
+                                          for opportunity in card["opportunities"])),
+            "by_archetype": by_archetype,
+        }
     return {**actual_counts, "archetypes_users": scenario.archetypes_users,
             "archetypes_memberships": scenario.archetypes_memberships,
             "evidence_statuses": dict(evidence),
-            "temporal_evidence_statuses": dict(temporal_evidence), "by_merchant": by_merchant}
+            "temporal_evidence_statuses": dict(temporal_evidence), "by_merchant": by_merchant,
+            **({"intelligence": intelligence} if assess_intelligence else {})}
 
 
 def main() -> None:
@@ -147,6 +176,7 @@ def main() -> None:
     parser.add_argument("--as-of", required=True)
     parser.add_argument("--history-days", type=int, default=180)
     parser.add_argument("--csv-dir", type=Path)
+    parser.add_argument("--assess-intelligence", action="store_true")
     args = parser.parse_args()
     as_of = datetime.fromisoformat(args.as_of)
     url = _test_url()
@@ -179,7 +209,7 @@ def main() -> None:
                         _insert_rows(db, model, scenario.rows[model])
                     db.commit()
                     inserted_seconds = perf_counter() - started
-                    result = _evaluate(db, scenario, args.csv_dir)
+                    result = _evaluate(db, scenario, args.csv_dir, args.assess_intelligence)
                 print(json.dumps({"size": size, "seed": args.seed, "as_of": as_of.isoformat(),
                                   "history_days": args.history_days, "generation_seconds": round(generated_seconds, 4),
                                   "insertion_seconds": round(inserted_seconds, 4),

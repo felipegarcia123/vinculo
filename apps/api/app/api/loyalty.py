@@ -16,6 +16,7 @@ from app.schemas.loyalty import (LoyaltyProgramUpdate, LoyaltyQrIssueIn,
                                  LoyaltyQrRedeemIn, LoyaltyInsightRequest, LoyaltyDemoPurchaseIn)
 from app.services.account_view import customer_account, customer_accounts
 from app.services.customer_features import build_customer_features
+from app.services.customer_intelligence import build_customer_intelligence
 from app.services.loyalty import balance
 from app.services.loyalty_demo import cashier_config, simulate_purchase
 from app.services.loyalty_qr import consume_redemption_qr, issue_qr
@@ -213,6 +214,11 @@ def _owner_metrics(db: Session, user: User) -> dict:
 @router.get("/analytics", dependencies=[Depends(require_owner)])
 def loyalty_analytics(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     return _owner_metrics(db, user)
+
+
+@router.get("/intelligence", dependencies=[Depends(require_owner)])
+def loyalty_intelligence(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    return build_customer_intelligence(db, user)
 
 
 @router.post("/insights/explain", dependencies=[Depends(require_owner)])
