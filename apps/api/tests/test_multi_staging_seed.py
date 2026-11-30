@@ -2,6 +2,7 @@ from decimal import Decimal
 
 import pytest
 from sqlalchemy import create_engine, func, select, text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.db import Base
@@ -11,7 +12,7 @@ from app.models import (CashierAssignment, LoyaltyMember, LoyaltyProgram, Loyalt
 from app.scripts.seed_multi_staging import (BRANCH_ID, DATABASE, HOST, MANUAL_CONFIRMATION,
                                             PROJECT_ID, SHOPS,
                                             _legacy_snapshot, account_usernames, seed,
-                                            validate_target)
+                                            sanitized_failure, validate_target)
 from app.services.loyalty import award_completed_purchase, redeem_reward
 
 
@@ -36,6 +37,21 @@ def test_target_requires_exact_existing_neon_project_branch_host_database_and_ro
     ):
         with pytest.raises(ValueError):
             validate_target({**env, key: value})
+
+
+def test_seed_failure_report_excludes_sql_parameters_and_passwords():
+    class DatabaseError(Exception):
+        sqlstate = "23505"
+        diag = type("Diag", (), {"constraint_name": "uq_loyalty_purchases_idempotency"})()
+
+    error = IntegrityError("secret SQL", {"password": "secret value"}, DatabaseError("secret value"))
+    report = sanitized_failure(error)
+    assert "type=IntegrityError" in report
+    assert "sqlstate=23505" in report
+    assert "reason=UNIQUE_CONSTRAINT" in report
+    assert "secret" not in report
+    assert "PASSWORD_POLICY" in sanitized_failure(ValueError(
+        "Six distinct new account passwords of at least 24 characters are required"))
 
 
 def _existing_demo(db: Session) -> tuple[Merchant, LoyaltyProgram, User]:

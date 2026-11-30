@@ -6,7 +6,9 @@ operator. Never creates a database, runs migrations or changes legacy accounts.
 
 import getpass
 import os
+import re
 import sys
+import traceback
 from datetime import datetime, timezone
 from decimal import Decimal
 from typing import Mapping
@@ -236,9 +238,39 @@ def main() -> None:
         engine.dispose()
 
 
+def sanitized_failure(exc: Exception) -> str:
+    """Report a seed failure without SQL parameters, connection URLs or passwords."""
+    original = getattr(exc, "orig", exc)
+    state = getattr(original, "sqlstate", None)
+    state = state if isinstance(state, str) and re.fullmatch(r"[A-Z0-9]{5}", state) else "-"
+    constraint = getattr(getattr(original, "diag", None), "constraint_name", None)
+    constraint = (constraint if isinstance(constraint, str)
+                  and re.fullmatch(r"[a-z][a-z0-9_]{0,127}", constraint) else "-")
+    frames = traceback.extract_tb(exc.__traceback__)
+    app_frames = [frame for frame in frames if frame.filename.endswith(
+        ("seed_multi_staging.py", "services/loyalty.py", "services\\loyalty.py"))]
+    stage = f"{app_frames[-1].name}:{app_frames[-1].lineno}" if app_frames else "unknown"
+    if isinstance(exc, ValueError) and str(exc) == "Password confirmation did not match":
+        reason = "PASSWORD_CONFIRMATION"
+    elif isinstance(exc, ValueError) and str(exc).startswith("Six distinct new account passwords"):
+        reason = "PASSWORD_POLICY"
+    elif state == "23505":
+        reason = "UNIQUE_CONSTRAINT"
+    elif state == "23503":
+        reason = "FOREIGN_KEY"
+    elif state == "23514":
+        reason = "CHECK_CONSTRAINT"
+    elif state == "22001":
+        reason = "VALUE_TOO_LONG"
+    else:
+        reason = "OTHER"
+    return (f"seed_error stage={stage} type={type(exc).__name__} "
+            f"sqlstate={state} constraint={constraint} reason={reason}")
+
+
 if __name__ == "__main__":
     try:
         main()
-    except Exception:
-        print("Existing Vínculo seed stopped; no secrets or SQL parameters were logged", file=sys.stderr)
+    except Exception as exc:
+        print(sanitized_failure(exc), file=sys.stderr)
         raise SystemExit(1) from None
