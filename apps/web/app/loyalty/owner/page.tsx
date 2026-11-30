@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { api, type LoyaltyAnalytics, type OwnerMember, type StaffContext } from "@/lib/api";
 import { EmptyState, Icon, PageSkeleton, SectionTitle, type IconName } from "@/components/ProductUI";
+import { OwnerIntelligence } from "@/components/OwnerIntelligence";
 
 const number = (value: number) => new Intl.NumberFormat("es-CO").format(value);
 const date = (value: string) => new Intl.DateTimeFormat("es-CO", { day: "numeric", month: "long", year: "numeric" }).format(new Date(value));
@@ -20,6 +21,7 @@ export default function LoyaltyOwnerPage() {
   const [loading, setLoading] = useState(true);
   const [explaining, setExplaining] = useState(false);
   const [error, setError] = useState("");
+  const [refreshKey, setRefreshKey] = useState(0);
 
   async function load() {
     setLoading(true);
@@ -28,7 +30,7 @@ export default function LoyaltyOwnerPage() {
         api.loyaltyAnalytics(), api.ownerContext(), api.ownerMembers(),
       ]);
       setMetrics(nextMetrics); setContext(nextContext); setMembers(nextMembers);
-      setExplanation(""); setError("");
+      setExplanation(""); setError(""); setRefreshKey(value => value + 1);
     }
     catch (cause) { setError(cause instanceof Error ? cause.message : "No fue posible cargar el panel."); }
     finally { setLoading(false); }
@@ -48,11 +50,11 @@ export default function LoyaltyOwnerPage() {
   const maxActivity = Math.max(1, metrics?.visits_last_30_days ?? 0, metrics?.redemptions_last_30_days ?? 0);
 
   return <main className="owner-shell">
-    <aside className="owner-sidebar" aria-label="Navegación del panel"><div className="owner-sidebar__identity"><span className="eyebrow">Tu comercio</span><strong>{context?.merchant_name ?? "Fidelización"}</strong><small>{context?.branch_name ?? context?.sector ?? "Programa activo"}</small></div><nav><a href="#resumen"><Icon name="trend" size={18} /> Resumen</a><a href="#programa"><Icon name="gift" size={18} /> Programa</a><a href="#actividad"><Icon name="history" size={18} /> Actividad</a><a href="#clientes"><Icon name="users" size={18} /> Clientes</a><a href="#propuestas"><Icon name="spark" size={18} /> Propuestas</a></nav><div className="owner-sidebar__footer"><Icon name="insight" size={18} /><span>Decisiones con los datos de tu comercio</span></div></aside>
+    <aside className="owner-sidebar" aria-label="Navegación del panel"><div className="owner-sidebar__identity"><span className="eyebrow">Tu comercio</span><strong>{context?.merchant_name ?? "Fidelización"}</strong><small>{context?.branch_name ?? context?.sector ?? "Programa activo"}</small></div><nav><a href="#resumen"><Icon name="trend" size={18} /> Resumen</a><a href="#inteligencia"><Icon name="insight" size={18} /> Inteligencia</a><a href="#programa"><Icon name="gift" size={18} /> Programa</a><a href="#actividad"><Icon name="history" size={18} /> Actividad</a><a href="#clientes"><Icon name="users" size={18} /> Clientes</a><a href="#propuestas"><Icon name="spark" size={18} /> Propuestas</a></nav><div className="owner-sidebar__footer"><Icon name="insight" size={18} /><span>Decisiones con los datos de tu comercio</span></div></aside>
 
     <div className="owner-content">
       <div className="page-intro owner-intro"><div><span className="eyebrow">{context?.merchant_name ?? "Vista general"} · propietario</span><h1>Tu programa, en perspectiva<span className="heading-period">.</span></h1><p>Una lectura clara de la actividad y las oportunidades de fidelización de tu comercio.</p></div><button type="button" className="button button--secondary" disabled={loading} onClick={() => void load()}><Icon name="refresh" size={17} /> Actualizar datos</button></div>
-      <nav className="owner-mobile-nav" aria-label="Secciones del panel"><a href="#resumen">Resumen</a><a href="#programa">Programa</a><a href="#actividad">Actividad</a><a href="#clientes">Clientes</a><a href="#propuestas">Propuestas</a></nav>
+      <nav className="owner-mobile-nav" aria-label="Secciones del panel"><a href="#resumen">Resumen</a><a href="#inteligencia">Inteligencia</a><a href="#programa">Programa</a><a href="#actividad">Actividad</a><a href="#clientes">Clientes</a><a href="#propuestas">Propuestas</a></nav>
 
       {error && <div className="notice notice--error" role="alert"><Icon name="refresh" /><div><strong>No pudimos actualizar el panel</strong><p>{error}{metrics ? " Mostramos los últimos datos disponibles." : ""}</p></div><button type="button" className="text-button" onClick={() => void load()}>Reintentar</button></div>}
       {loading && !metrics && <PageSkeleton variant="dashboard" />}
@@ -61,6 +63,8 @@ export default function LoyaltyOwnerPage() {
         <section id="resumen" className="owner-overview"><div className="owner-overview__heading"><div><span className="eyebrow">Indicadores principales</span><h2>Resumen del programa</h2></div><span className="owner-overview__date">Actualizado el {date(metrics.as_of)}</span></div>
           <div className="metric-grid"><MetricCard icon="users" label="Miembros activos" value={metrics.members_active} detail="Inscritos activos" accent /><MetricCard icon="history" label="Visitas" value={metrics.visits_last_30_days} detail="Últimos 30 días" /><MetricCard icon="spark" label="Sellos acreditados" value={metrics.stamps_earned_last_30_days} detail="Últimos 30 días" /><MetricCard icon="gift" label="Canjes" value={metrics.redemptions_last_30_days} detail="Últimos 30 días" /></div>
         </section>
+
+        <OwnerIntelligence members={members} programs={context?.programs ?? []} refreshKey={refreshKey} />
 
         <section id="programa" className="owner-program-section"><SectionTitle eyebrow="Configuración actual" title="Programa de fidelización" />
           {context?.programs.length ? <div className="owner-program-grid">{context.programs.map(program => <article className="owner-program-card" key={program.id}><span className="icon-tile icon-tile--gold"><Icon name="gift" size={24} /></span><div><h3>{program.name}</h3><p>Código {program.code} · {program.stamps_per_purchase} {program.stamps_per_purchase === 1 ? "sello" : "sellos"} por compra elegible · meta de {program.reward_stamps} sellos</p></div></article>)}</div> : <EmptyState icon="gift" title="Sin programa activo" description="El programa aparecerá aquí cuando Vínculo lo habilite para tu comercio." />}

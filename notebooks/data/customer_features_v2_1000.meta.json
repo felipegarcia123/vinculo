@@ -1,0 +1,12 @@
+{
+  "description": "Synthetic customer features; not observed commercial data",
+  "rules_version": "customer-features-v2",
+  "generator": "app.scripts.run_synthetic_customer_lab",
+  "seed": 4217,
+  "as_of": "2026-11-30T12:00:00+00:00",
+  "history_days": 180,
+  "users": 1000,
+  "memberships": 1824,
+  "scenario_fingerprint_sha256": "17269a2899d51bd1e386e860d4ed2f8c9c34cf34995d59f013edfa64e3f498b9",
+  "features_csv_sha256": "d74d3b3b6c52b34d5a274ebd8d952a9876568c4cbdd347803764b610dfe3a6f3"
+}

@@ -40,3 +40,12 @@ class LoyaltyDemoPurchaseIn(BaseModel):
 
 class LoyaltyInsightRequest(BaseModel):
     explain_with_llm: bool = False
+
+
+CopilotTopic = Literal["overview", "activation", "recovery", "rewards", "loyalty", "behavior"]
+
+
+class LoyaltyCopilotRequest(BaseModel):
+    question: str = Field(min_length=3, max_length=400)
+    draft_campaign: bool = False
+    previous_topic: CopilotTopic | None = None
