@@ -1,0 +1,38 @@
+.loyalty-feedback {
+  margin: 18px 0;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #fff;
+  overflow-wrap: anywhere;
+}
+
+.loyalty-feedback p { margin: 0 0 10px; }
+.loyalty-feedback--error { border-color: #ebc5bd; background: #fff0ec; color: #8b3025; }
+.loyalty-feedback--success { border-color: #bdd9c7; background: var(--mint); color: var(--green); }
+.loyalty-feedback__retry { padding: 9px 14px; background: #fff; color: #8b3025; border: 1px solid #d89d92; }
+
+.vinculo-demo-input-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 10px; }
+.vinculo-demo-input-row input { min-width: 0; }
+.vinculo-demo-input-row button { width: auto; margin: 0; white-space: nowrap; }
+.vinculo-demo-receipt { border-left: 4px solid var(--green) !important; overflow-wrap: anywhere; }
+
+.qr-camera { overflow: hidden; }
+.qr-camera__heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+.qr-camera__heading h2 { margin: 0; }
+.qr-camera__heading button { flex-shrink: 0; }
+.qr-camera video { display: block; width: 100%; max-height: 380px; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 12px; background: #15241c; }
+.qr-camera__help { color: var(--muted); margin-bottom: 0; }
+
+@media (max-width: 600px) {
+  .loyalty-home { width: min(100% - 24px, 850px); margin: 24px auto 56px; }
+  .loyalty-home section { padding: 18px; }
+  .vinculo-demo-input-row { grid-template-columns: 1fr; }
+  .vinculo-demo-input-row button { width: 100%; }
+  .qr-camera__heading { align-items: stretch; flex-direction: column; }
+  .qr-camera__heading button { width: 100%; }
+}
+
+@media (max-width: 420px) {
+  .loyalty-kpis { grid-template-columns: 1fr; }
+}
