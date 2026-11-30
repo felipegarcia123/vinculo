@@ -73,7 +73,7 @@ export default function VinculoDemoCashierPage() {
   const setToken = mode === "visit" ? setVisitToken : setRedemptionToken;
 
   return <main className="product-page cashier-page">
-    <div className="page-intro cashier-intro"><div><span className="eyebrow">Punto de atención · demostración</span><h1>Caja de fidelización<span className="heading-period">.</span></h1><p>Escanea, verifica y confirma. Cada operación queda clara para ti y para el cliente.</p></div><span className="status-pill"><span className="status-dot" /> Caja lista</span></div>
+    <div className="page-intro cashier-intro"><div><span className="eyebrow">{config?.merchant_name ?? "Punto de atención"} · demostración</span><h1>Caja de fidelización<span className="heading-period">.</span></h1><p>Escanea, verifica y confirma. Cada operación queda clara para ti y para el cliente.</p></div><span className="status-pill"><span className="status-dot" /> Caja lista</span></div>
 
     {configLoading && <PageSkeleton />}
     {error && <div className="notice notice--error" role="alert"><Icon name="refresh" /><div><strong>No pudimos completar esta operación</strong><p>{error}</p></div>{!config && <button type="button" className="text-button" onClick={() => void loadConfig()}>Reintentar</button>}</div>}
@@ -101,7 +101,7 @@ export default function VinculoDemoCashierPage() {
       </div>
 
       <aside className="cashier-aside" aria-label="Información de la operación">
-        <section className="purchase-info-card"><span className="eyebrow">Compra de demostración</span>{config ? <><h2>{config.product_name}</h2><div className="purchase-info-card__price">{cop(config.purchase_total)}</div><p>Importe ficticio · no se realiza ningún cobro</p><div className="purchase-info-card__rule"><span>Sellos por compra</span><strong>{config.stamps_per_purchase}</strong></div><div className="purchase-info-card__rule"><span>Compra mínima</span><strong>{cop(config.minimum_purchase)}</strong></div><small>{config.payment_label}</small></> : <p>La configuración aparecerá al conectarse con la API.</p>}</section>
+        <section className="purchase-info-card"><span className="eyebrow">{config?.program_name ?? "Compra de demostración"}</span>{config ? <><h2>{config.product_name}</h2><div className="purchase-info-card__price">{cop(config.purchase_total)}</div><p>Importe ficticio · no se realiza ningún cobro</p><div className="purchase-info-card__rule"><span>Sellos por compra</span><strong>{config.stamps_per_purchase}</strong></div><div className="purchase-info-card__rule"><span>Compra mínima</span><strong>{cop(config.minimum_purchase)}</strong></div><small>{config.payment_label}</small></> : <p>La configuración aparecerá al conectarse con la API.</p>}</section>
         <div className="cashier-guidance"><Icon name="insight" size={21} /><div><strong>Primero verifica, luego confirma.</strong><p>El escaneo solo carga el código. La compra o el canje se realiza al pulsar el botón de confirmación.</p></div></div>
       </aside>
     </div>

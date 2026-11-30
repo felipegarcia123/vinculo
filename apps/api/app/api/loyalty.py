@@ -8,96 +8,114 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.core.auth import get_current_user, require_owner, require_role, require_staff
+from app.core.auth import get_current_user, require_owner, require_role
 from app.core.config import settings
 from app.core.db import get_db
 from app.models import (LoyaltyMember, LoyaltyProgram, LoyaltyRedemption, LoyaltyReward,
-                        LoyaltyStampEntry, LoyaltyVisit, User)
+                        LoyaltyStampEntry, LoyaltyVisit, Merchant, User)
 from app.schemas.loyalty import (LoyaltyProgramUpdate, LoyaltyQrIssueIn,
                                  LoyaltyQrRedeemIn, LoyaltyInsightRequest, LoyaltyDemoPurchaseIn)
+from app.services.account_view import customer_account, customer_accounts
 from app.services.loyalty import balance
 from app.services.loyalty_demo import cashier_config, simulate_purchase
 from app.services.loyalty_qr import consume_redemption_qr, issue_qr
+from app.services.merchant_context import (active_program, cashier_merchant, merchant_programs,
+                                           owner_merchant, primary_branch, single_program)
 
 router = APIRouter(prefix="/loyalty", tags=["loyalty"])
 
 
+def _owner_program(db: Session, user: User, program_id: UUID | None) -> LoyaltyProgram:
+    merchant = owner_merchant(db, user)
+    program = active_program(db, program_id) if program_id else single_program(db, merchant.id)
+    if program.merchant_id != merchant.id:
+        raise HTTPException(403, "El programa pertenece a otro comercio")
+    return program
+
+
 @router.get("/program", dependencies=[Depends(require_owner)])
-def get_program(db: Session = Depends(get_db)):
-    program = db.scalar(select(LoyaltyProgram).where(LoyaltyProgram.active.is_(True)).order_by(
-        LoyaltyProgram.created_at).limit(1))
-    if not program:
-        raise HTTPException(404, "Programa de fidelización no disponible")
-    rewards = db.scalars(select(LoyaltyReward).where(LoyaltyReward.program_id == program.id).order_by(
-        LoyaltyReward.created_at)).all()
-    return {"id": str(program.id), "code": program.code, "name": program.name,
-            "active": program.active, "minimum_purchase": program.minimum_purchase,
-            "stamps_per_purchase": program.stamps_per_purchase, "reward_stamps": program.reward_stamps,
+def get_program(program_id: UUID | None = None, user: User = Depends(get_current_user),
+                db: Session = Depends(get_db)):
+    program = _owner_program(db, user, program_id)
+    rewards = db.scalars(select(LoyaltyReward).where(
+        LoyaltyReward.program_id == program.id).order_by(LoyaltyReward.created_at)).all()
+    return {"id": str(program.id), "merchant_id": str(program.merchant_id),
+            "code": program.code, "name": program.name, "active": program.active,
+            "minimum_purchase": program.minimum_purchase, "stamps_per_purchase": program.stamps_per_purchase,
+            "reward_stamps": program.reward_stamps,
             "rewards": [{"id": str(row.id), "name": row.name, "stamps_cost": row.stamps_cost,
                          "stock": row.stock, "active": row.active} for row in rewards]}
 
 
 @router.put("/program", dependencies=[Depends(require_owner)])
-def update_program(body: LoyaltyProgramUpdate, db: Session = Depends(get_db)):
-    program = db.scalar(select(LoyaltyProgram).where(LoyaltyProgram.active.is_(True)).order_by(
-        LoyaltyProgram.created_at).limit(1).with_for_update())
-    if not program:
-        raise HTTPException(404, "Programa de fidelización no disponible")
+def update_program(body: LoyaltyProgramUpdate, program_id: UUID | None = None,
+                   user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    program = _owner_program(db, user, program_id)
+    program = db.scalar(select(LoyaltyProgram).where(LoyaltyProgram.id == program.id).with_for_update())
     program.minimum_purchase = Decimal(body.minimum_purchase)
     program.stamps_per_purchase = body.stamps_per_purchase
     program.reward_stamps = body.reward_stamps
     reward = db.scalar(select(LoyaltyReward).where(
-        LoyaltyReward.program_id == program.id, LoyaltyReward.active.is_(True)).order_by(
-            LoyaltyReward.created_at).limit(1).with_for_update())
+        LoyaltyReward.program_id == program.id, LoyaltyReward.active.is_(True)
+    ).order_by(LoyaltyReward.created_at).limit(1).with_for_update())
     if reward:
         reward.stamps_cost = body.reward_stamps
     db.commit()
-    return get_program(db)
+    return get_program(program.id, user, db)
+
+
+@router.get("/accounts", dependencies=[Depends(require_role("customer"))])
+def my_accounts(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    return customer_accounts(db, user)
+
+
+@router.get("/accounts/{program_id}", dependencies=[Depends(require_role("customer"))])
+def my_program_account(program_id: UUID, user: User = Depends(get_current_user),
+                       db: Session = Depends(get_db)):
+    return customer_account(db, user, program_id)
 
 
 @router.get("/me", dependencies=[Depends(require_role("customer"))])
 def my_loyalty_account(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    member = db.scalar(select(LoyaltyMember).where(
-        LoyaltyMember.user_id == user.id, LoyaltyMember.active.is_(True)))
-    if not member:
+    accounts = customer_accounts(db, user)
+    if not accounts:
         raise HTTPException(404, "Cuenta de fidelización no encontrada")
-    program = db.scalar(select(LoyaltyProgram).where(LoyaltyProgram.active.is_(True)).order_by(
-        LoyaltyProgram.created_at).limit(1))
-    if not program:
-        raise HTTPException(404, "Programa de fidelización no disponible")
-    rewards = db.scalars(select(LoyaltyReward).where(
-        LoyaltyReward.program_id == program.id, LoyaltyReward.active.is_(True)).order_by(LoyaltyReward.stamps_cost)).all()
-    visits = db.execute(select(LoyaltyVisit, LoyaltyStampEntry.amount).join(
-        LoyaltyStampEntry, LoyaltyStampEntry.visit_id == LoyaltyVisit.id).where(
-        LoyaltyVisit.member_id == member.id).order_by(LoyaltyVisit.created_at.desc()).limit(30)).all()
-    redemptions = db.execute(select(LoyaltyRedemption, LoyaltyReward.name).join(
-        LoyaltyReward, LoyaltyReward.id == LoyaltyRedemption.reward_id).where(
-        LoyaltyRedemption.member_id == member.id).order_by(LoyaltyRedemption.created_at.desc()).limit(30)).all()
-    return {"member_id": str(member.id), "display_name": member.display_name,
-            "program": program.name, "balance": balance(db, member.id),
-            "reward_stamps": program.reward_stamps,
-            "rewards": [{"id": str(row.id), "name": row.name, "stamps_cost": row.stamps_cost,
-                         "available": row.stock is None or row.stock > 0} for row in rewards],
-            "visits": [{"id": str(visit.id), "created_at": visit.created_at, "purchase_total": visit.purchase_total,
-                        "stamps": amount} for visit, amount in visits],
-            "redemptions": [{"id": str(item.id), "created_at": item.created_at,
-                             "reward_name": name, "stamps_spent": item.stamps_spent}
-                            for item, name in redemptions]}
+    if len(accounts) > 1:
+        raise HTTPException(409, "Selecciona una cartilla")
+    return customer_account(db, user, UUID(accounts[0]["program_id"]))
+
+
+@router.post("/accounts/{program_id}/qr", dependencies=[Depends(require_role("customer"))])
+def create_program_qr(program_id: UUID, body: LoyaltyQrIssueIn, user: User = Depends(get_current_user),
+                      db: Session = Depends(get_db)):
+    return issue_qr(db, user, body.purpose, body.reward_id, program_id)
 
 
 @router.post("/qr", dependencies=[Depends(require_role("customer"))])
-def create_loyalty_qr(body: LoyaltyQrIssueIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def create_loyalty_qr(body: LoyaltyQrIssueIn, user: User = Depends(get_current_user),
+                      db: Session = Depends(get_db)):
     return issue_qr(db, user, body.purpose, body.reward_id)
 
 
-@router.post("/qr/redemption/consume", dependencies=[Depends(require_staff)])
-def consume_redemption(body: LoyaltyQrRedeemIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+@router.post("/qr/redemption/consume", dependencies=[Depends(require_role("cashier"))])
+def consume_redemption(body: LoyaltyQrRedeemIn, user: User = Depends(get_current_user),
+                       db: Session = Depends(get_db)):
     return consume_redemption_qr(db, body.token, user)
 
 
+@router.get("/cashier/context", dependencies=[Depends(require_role("cashier"))])
+def cashier_context(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    merchant = cashier_merchant(db, user)
+    branch = primary_branch(db, merchant.id)
+    return {"merchant_id": str(merchant.id), "merchant_name": merchant.name,
+            "sector": merchant.sector, "branch_name": branch.name if branch else None,
+            "programs": [{"id": str(program.id), "name": program.name}
+                         for program in merchant_programs(db, merchant.id)]}
+
+
 @router.get("/demo/cashier/config", dependencies=[Depends(require_role("cashier"))])
-def demo_cashier_config(db: Session = Depends(get_db)):
-    return cashier_config(db)
+def demo_cashier_config(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    return cashier_config(db, user)
 
 
 @router.post("/demo/cashier/purchase", dependencies=[Depends(require_role("cashier"))])
@@ -106,11 +124,38 @@ def demo_cashier_purchase(body: LoyaltyDemoPurchaseIn, user: User = Depends(get_
     return simulate_purchase(db, body.token, user)
 
 
-def _owner_metrics(db: Session) -> dict:
+@router.get("/owner/context", dependencies=[Depends(require_owner)])
+def owner_context(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    merchant = owner_merchant(db, user)
+    branch = primary_branch(db, merchant.id)
+    return {"merchant_id": str(merchant.id), "merchant_name": merchant.name,
+            "sector": merchant.sector, "branch_name": branch.name if branch else None,
+            "programs": [{"id": str(program.id), "name": program.name, "code": program.code,
+                          "reward_stamps": program.reward_stamps, "stamps_per_purchase": program.stamps_per_purchase}
+                         for program in merchant_programs(db, merchant.id)]}
+
+
+@router.get("/owner/members", dependencies=[Depends(require_owner)])
+def owner_members(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    merchant = owner_merchant(db, user)
+    rows = db.execute(select(LoyaltyMember, LoyaltyProgram).join(
+        LoyaltyProgram, LoyaltyProgram.id == LoyaltyMember.program_id).where(
+        LoyaltyProgram.merchant_id == merchant.id, LoyaltyMember.active.is_(True)
+    ).order_by(LoyaltyMember.display_name)).all()
+    return [{"member_id": str(member.id), "display_name": member.display_name,
+             "program_id": str(program.id), "program_name": program.name,
+             "balance": balance(db, member.id)} for member, program in rows]
+
+
+def _owner_metrics(db: Session, merchant: Merchant) -> dict:
     now = datetime.now(timezone.utc)
     cutoff = now - timedelta(days=settings.loyalty_inactive_days)
-    members = db.scalars(select(LoyaltyMember).where(LoyaltyMember.active.is_(True))).all()
-    rows = db.execute(select(LoyaltyVisit.member_id, LoyaltyVisit.created_at).order_by(
+    program_ids = [program.id for program in merchant_programs(db, merchant.id)]
+    program_by_id = {program.id: program for program in merchant_programs(db, merchant.id)}
+    members = db.scalars(select(LoyaltyMember).where(
+        LoyaltyMember.program_id.in_(program_ids), LoyaltyMember.active.is_(True))).all()
+    rows = db.execute(select(LoyaltyVisit.member_id, LoyaltyVisit.created_at).where(
+        LoyaltyVisit.program_id.in_(program_ids)).order_by(
         LoyaltyVisit.member_id, LoyaltyVisit.created_at)).all()
     by_member: dict[UUID, list[datetime]] = {}
     for member_id, created_at in rows:
@@ -137,14 +182,16 @@ def _owner_metrics(db: Session) -> dict:
             insufficient += 1
         balances[member.id] = balance(db, member.id)
     visits_30 = db.scalar(select(func.count()).select_from(LoyaltyVisit).where(
+        LoyaltyVisit.program_id.in_(program_ids),
         LoyaltyVisit.created_at >= now - timedelta(days=30))) or 0
     stamps_30 = db.scalar(select(func.coalesce(func.sum(LoyaltyStampEntry.amount), 0)).where(
+        LoyaltyStampEntry.program_id.in_(program_ids),
         LoyaltyStampEntry.created_at >= now - timedelta(days=30), LoyaltyStampEntry.amount > 0)) or 0
     redemptions_30 = db.scalar(select(func.count()).select_from(LoyaltyRedemption).where(
+        LoyaltyRedemption.program_id.in_(program_ids),
         LoyaltyRedemption.created_at >= now - timedelta(days=30))) or 0
-    program = db.scalar(select(LoyaltyProgram).where(LoyaltyProgram.active.is_(True)).order_by(
-        LoyaltyProgram.created_at).limit(1))
-    eligible_near_reward = sum(1 for b in balances.values() if program and b == program.reward_stamps - 1)
+    eligible_near_reward = sum(1 for member in members if
+        member.program_id in program_by_id and balances[member.id] == program_by_id[member.program_id].reward_stamps - 1)
     never_visited = sum(1 for member in members if not by_member.get(member.id))
     proposals = []
     if never_visited:
@@ -166,7 +213,8 @@ def _owner_metrics(db: Session) -> dict:
         proposals.append({"id": "insufficient_evidence", "status": "DRAFT", "label": "Esperar más actividad",
                           "basis": "No hay segmentos con evidencia suficiente para proponer una campaña ahora.",
                           "suggestion": "Registrar visitas elegibles y volver a revisar las métricas.", "message": None})
-    return {"as_of": now.isoformat(), "inactive_days": settings.loyalty_inactive_days,
+    return {"merchant_id": str(merchant.id), "merchant_name": merchant.name,
+            "as_of": now.isoformat(), "inactive_days": settings.loyalty_inactive_days,
             "members_active": len(members), "visits_last_30_days": int(visits_30),
             "stamps_earned_last_30_days": int(stamps_30), "redemptions_last_30_days": int(redemptions_30),
             "inactive_members": inactive, "pattern_breaks": pattern_breaks,
@@ -176,13 +224,14 @@ def _owner_metrics(db: Session) -> dict:
 
 
 @router.get("/analytics", dependencies=[Depends(require_owner)])
-def loyalty_analytics(db: Session = Depends(get_db)):
-    return _owner_metrics(db)
+def loyalty_analytics(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    return _owner_metrics(db, owner_merchant(db, user))
 
 
 @router.post("/insights/explain", dependencies=[Depends(require_owner)])
-def explain_insights(body: LoyaltyInsightRequest, db: Session = Depends(get_db)):
-    metrics = _owner_metrics(db)
+def explain_insights(body: LoyaltyInsightRequest, user: User = Depends(get_current_user),
+                     db: Session = Depends(get_db)):
+    metrics = _owner_metrics(db, owner_merchant(db, user))
     deterministic = {"mode": "deterministic", "explanation": "Las propuestas se basan en visitas, sellos y canjes reales registrados. Permanecen como borradores; no se envían automáticamente.", "campaign_drafts": metrics["campaign_drafts"]}
     if not body.explain_with_llm or not metrics["llm_available"]:
         return deterministic

@@ -1,5 +1,10 @@
 # Independent hosted demo
 
+For the current VINC-MULTI-001 rollout onto the existing Vínculo database,
+follow [MULTI_EXISTING_ROLLOUT.md](MULTI_EXISTING_ROLLOUT.md). The isolated
+deployment and empty-database seed instructions below are historical and do
+not apply to that rollout.
+
 This guide prepares a future, isolated Vínculo deployment. No deployment, Neon
 project, or remote migration is performed by this repository setup.
 
